@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'self'; img-src 'self' data: file:; media-src 'self' file: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Catcap</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<!-- First-run FFmpeg setup -->
+<div id="setup-screen" class="setup hidden">
+  <div class="setup-card">
+    <img src="../assets/icon.png" alt="" class="setup-icon">
+    <h1>Welcome to Catcap</h1>
+    <p class="setup-lead">Catcap needs FFmpeg, the free video engine it uses to
+       import and export. This is a one-time download (about 119 MB), and
+       Catcap verifies its safety fingerprint before installing it.</p>
+    <div id="setup-progress-wrap" class="hidden">
+      <div class="progress"><div id="setup-progress-bar"></div></div>
+      <p id="setup-progress-text" class="muted">Starting…</p>
+    </div>
+    <p id="setup-error" class="error hidden"></p>
+    <button id="setup-download" class="btn btn-primary btn-lg">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg>
+      Download FFmpeg
+    </button>
+    <p class="muted small setup-note">No internet? Download FFmpeg from gyan.dev yourself and
+       put <b>ffmpeg.exe</b> and <b>ffprobe.exe</b> in the same folder as Catcap.exe,
+       then restart Catcap.</p>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <header class="topbar">
+    <div class="brand">
+      <img src="../assets/icon.png" alt="">
+      <span class="brand-name">Catcap</span>
+    </div>
+    <div class="topbar-divider"></div>
+    <button id="btn-undo" class="icon-btn" title="Undo (Ctrl+Z)" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+    </button>
+    <button id="btn-redo" class="icon-btn" title="Redo (Ctrl+Shift+Z)" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>
+    </button>
+    <div class="topbar-divider"></div>
+    <button id="btn-import" class="btn btn-primary" title="Import video, images or audio">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+      Import
+    </button>
+    <button id="btn-open" class="btn btn-ghost" title="Open a saved project">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      Open
+    </button>
+    <button id="btn-save" class="btn btn-ghost" title="Save this project">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l5 5v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M8 3v5h8V3"/><path d="M8 21v-7h8v7"/></svg>
+      Save
+    </button>
+    <div class="spacer"></div>
+    <div class="topbar-group">
+      <label class="field-label" for="sel-aspect">Format</label>
+      <select id="sel-aspect" class="select" title="Output aspect ratio">
+        <option value="16:9">16:9 Wide</option>
+        <option value="9:16">9:16 Vertical</option>
+        <option value="1:1">1:1 Square</option>
+      </select>
+      <label class="field-label" for="sel-quality">Quality</label>
+      <select id="sel-quality" class="select" title="Export resolution">
+        <option value="720">720p</option>
+        <option value="1080" selected>1080p</option>
+        <option value="2160">2160p (4K) · Pro</option>
+      </select>
+    </div>
+    <div class="topbar-divider"></div>
+    <button id="btn-export" class="btn btn-export" title="Export as MP4">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+      Export
+    </button>
+    <button id="btn-pro" class="btn btn-pro" title="Catcap Pro">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8 4.5 4L12 5l4.5 7L21 8l-1.6 10H4.6z"/></svg>
+      Pro
+    </button>
+    <button id="btn-update" class="icon-btn" title="Check for updates">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+    </button>
+    <button id="btn-help" class="icon-btn" title="Keyboard shortcuts">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3A2.6 2.6 0 1 1 12 12.4V14"/><circle cx="12" cy="17.2" r="0.6" fill="currentColor"/></svg>
+    </button>
+  </header>
+
+  <!-- Keyboard shortcuts help -->
+  <div id="help-modal" class="modal-backdrop hidden">
+    <div class="modal-card help-card" role="dialog" aria-label="Keyboard shortcuts">
+      <h2>Keyboard shortcuts</h2>
+      <table class="shortcut-table">
+        <tr><td><kbd>Space</kbd></td><td>Play / pause</td></tr>
+        <tr><td><kbd>S</kbd></td><td>Split clip at playhead</td></tr>
+        <tr><td><kbd>Delete</kbd></td><td>Delete selected clip</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Redo</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save project</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>Open project</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>I</kbd></td><td>Import media</td></tr>
+        <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Move playhead 1s (Shift: 5s)</td></tr>
+        <tr><td><kbd>Home</kbd> / <kbd>End</kbd></td><td>Go to start / end</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+wheel</td><td>Zoom timeline</td></tr>
+      </table>
+      <p class="muted small">Tip: drag clips on the timeline to reorder them,
+         drag a clip's edges to trim, double-click media to add it.</p>
+      <button id="btn-help-close" class="btn btn-primary">Done</button>
+    </div>
+  </div>
+
+  <!-- Update available popup -->
+  <div id="update-modal" class="modal-backdrop hidden">
+    <div class="modal-card update-card" role="dialog" aria-label="Update available">
+      <img src="../assets/icon.png" alt="" class="modal-icon">
+      <h2 id="update-title">A new Catcap is available</h2>
+      <p class="muted" id="update-subtitle"></p>
+      <div id="update-notes" class="update-notes"></div>
+      <div class="modal-actions">
+        <button id="btn-update-download" class="btn btn-export">Download update</button>
+        <button id="btn-update-later" class="btn btn-ghost">Later</button>
+        <button id="btn-update-skip" class="btn btn-subtle">Skip this version</button>
+      </div>
+      <div class="settings-row">
+        <label for="input-update-repo">GitHub repo for updates</label>
+        <span class="settings-inline">
+          <input id="input-update-repo" type="text" spellcheck="false"
+                 placeholder="owner/catcap">
+          <button id="btn-save-repo" class="btn btn-subtle">Save</button>
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Catcap Pro -->
+  <div id="pro-modal" class="modal-backdrop hidden">
+    <div class="modal-card pro-card" role="dialog" aria-label="Catcap Pro">
+      <img src="../assets/icon.png" alt="" class="modal-icon">
+      <h2>Catcap Pro</h2>
+      <p class="muted">The core editor is free forever — no watermark, ever.
+         Pro unlocks the extras for creators who want more:</p>
+      <ul class="pro-list">
+        <li><b>4K (2160p) export</b></li>
+        <li>Batch export <span class="muted">(coming soon)</span></li>
+        <li>Template pack <span class="muted">(coming soon)</span></li>
+        <li>AI tools <span class="muted">(coming soon)</span></li>
+      </ul>
+      <p id="pro-status" class="muted small"></p>
+      <div class="settings-row">
+        <label for="input-license">License key</label>
+        <span class="settings-inline">
+          <input id="input-license" type="text" spellcheck="false"
+                 placeholder="CATCAP-PRO-XXXX-XXXX-XXXX">
+          <button id="btn-activate-pro" class="btn btn-primary">Activate</button>
+        </span>
+      </div>
+      <p class="muted small">Already bought Pro? Paste your key. Keys are
+         checked on this PC for now; online verification arrives with the store.</p>
+      <div class="modal-actions">
+        <button id="btn-pro-close" class="btn btn-ghost">Close</button>
+      </div>
+    </div>
+  </div>
+  <div id="toasts" class="toasts"></div>
+  <div id="trim-tooltip" class="trim-tooltip hidden"></div>
+
+  <!-- Export progress modal -->
+  <div id="export-bar" class="modal-backdrop hidden">
+    <div class="modal-card" role="dialog" aria-label="Exporting">
+      <img src="../assets/icon.png" alt="" class="modal-icon">
+      <h2>Exporting video</h2>
+      <p class="muted">Rendering your timeline to MP4…</p>
+      <div class="progress"><div id="export-progress-bar"></div></div>
+      <div class="modal-row">
+        <span id="export-pct" class="export-pct">0%</span>
+        <button id="btn-export-cancel" class="btn btn-ghost">Cancel export</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="layout">
+    <aside class="panel media-panel">
+      <div class="panel-header">
+        <h2>Media</h2>
+        <span id="media-count" class="count-badge hidden">0</span>
+      </div>
+      <div id="media-bin" class="media-bin"></div>
+      <section class="music-box">
+        <div class="panel-header">
+          <h2>Music</h2>
+        </div>
+        <div class="music-track">
+          <span class="music-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          </span>
+          <span id="music-name" class="music-name muted">No background music</span>
+        </div>
+        <div class="row">
+          <label for="music-volume">Volume</label>
+          <input id="music-volume" type="range" min="0" max="1.5" step="0.01" value="0.5">
+        </div>
+        <div class="row two">
+          <label>Fade in
+            <span class="num-wrap"><input id="music-fade-in" type="number" min="0" max="10" step="0.1" value="0"><em>s</em></span>
+          </label>
+          <label>Fade out
+            <span class="num-wrap"><input id="music-fade-out" type="number" min="0" max="10" step="0.1" value="0"><em>s</em></span>
+          </label>
+        </div>
+        <button id="btn-music-clear" class="btn btn-subtle btn-block">Remove music</button>
+      </section>
+    </aside>
+
+    <section class="preview-panel">
+      <div class="stage-wrap">
+        <div id="stage" class="stage aspect-wide">
+          <video id="preview-video" playsinline></video>
+          <img id="preview-image" alt="" class="hidden">
+          <div id="preview-placeholder">
+            <img src="../assets/icon.png" alt="">
+            <p class="placeholder-title">Your video preview</p>
+            <p class="placeholder-hint">Import media to start editing</p>
+          </div>
+          <div id="preview-vignette" class="hidden"></div>
+          <div id="preview-texts"></div>
+        </div>
+      </div>
+      <div class="transport">
+        <div class="transport-left">
+          <button id="btn-start" class="icon-btn" title="Go to start">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6z"/><path d="M20 5v14L9.5 12z"/></svg>
+          </button>
+          <button id="btn-play" class="play-btn" title="Play / pause (Space)"></button>
+          <span id="time-label" class="timecode">0:00.0 / 0:00.0</span>
+        </div>
+        <div class="spacer"></div>
+        <button id="btn-add-text" class="btn btn-ghost" title="Add a text overlay at the playhead">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/></svg>
+          Add text
+        </button>
+        <button id="btn-split" class="btn btn-ghost" title="Split the clip at the playhead">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8 7.5 20 19"/><path d="M8 16.5 20 5"/></svg>
+          Split
+        </button>
+      </div>
+      <p id="status" class="status"></p>
+    </section>
+
+    <aside class="panel props-panel">
+      <div class="panel-header"><h2>Properties</h2></div>
+      <div id="props-empty" class="props-empty">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 15 5-5 4 4 3-3 6 6"/></svg>
+        <p>Select a clip on the timeline<br>to edit its properties.</p>
+      </div>
+      <div id="props-clip" class="hidden">
+        <p id="prop-name" class="prop-name"></p>
+        <div class="btn-row">
+          <button id="btn-clip-left" class="btn btn-subtle" title="Move clip earlier">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6-6 6 6 6"/></svg>Move
+          </button>
+          <button id="btn-clip-right" class="btn btn-subtle" title="Move clip later">Move
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10 6 6 6-6 6"/></svg>
+          </button>
+          <button id="btn-clip-dupe" class="btn btn-subtle" title="Duplicate clip">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy
+          </button>
+          <button id="btn-clip-delete" class="btn btn-subtle btn-danger" title="Delete clip">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/></svg>Delete
+          </button>
+        </div>
+
+        <section class="prop-section">
+          <h3>Trim</h3>
+          <div class="row two">
+            <label>Start
+              <span class="num-wrap"><input id="prop-trim-start" type="number" min="0" step="0.1"><em>s</em></span>
+            </label>
+            <label>End
+              <span class="num-wrap"><input id="prop-trim-end" type="number" min="0" step="0.1"><em>s</em></span>
+            </label>
+          </div>
+        </section>
+
+        <section class="prop-section">
+          <h3>Speed &amp; Audio</h3>
+          <div class="slider-row">
+            <label for="prop-speed">Speed</label>
+            <input id="prop-speed" type="range" min="0.5" max="2" step="0.05">
+            <span id="prop-speed-val" class="slider-val"></span>
+          </div>
+          <div class="slider-row">
+            <label for="prop-volume">Volume</label>
+            <input id="prop-volume" type="range" min="0" max="1.5" step="0.01">
+            <span id="prop-volume-val" class="slider-val"></span>
+          </div>
+          <div class="row two">
+            <label>Fade in
+              <span class="num-wrap"><input id="prop-fade-in" type="number" min="0" max="10" step="0.1"><em>s</em></span>
+            </label>
+            <label>Fade out
+              <span class="num-wrap"><input id="prop-fade-out" type="number" min="0" max="10" step="0.1"><em>s</em></span>
+            </label>
+          </div>
+        </section>
+
+        <section class="prop-section">
+          <h3>Color</h3>
+          <div id="filter-chips" class="chip-grid"></div>
+          <select id="prop-filter" class="visually-hidden" aria-hidden="true" tabindex="-1">
+            <option>None</option><option>Vivid</option><option>Warm</option>
+            <option>Cool</option><option>Mono</option><option>Vintage</option>
+          </select>
+          <div class="slider-row">
+            <label for="prop-brightness">Brightness</label>
+            <input id="prop-brightness" type="range" min="-0.5" max="0.5" step="0.01">
+          </div>
+          <div class="slider-row">
+            <label for="prop-contrast">Contrast</label>
+            <input id="prop-contrast" type="range" min="-0.5" max="0.5" step="0.01">
+          </div>
+          <div class="slider-row">
+            <label for="prop-saturation">Saturation</label>
+            <input id="prop-saturation" type="range" min="-1" max="1" step="0.01">
+          </div>
+        </section>
+
+        <section class="prop-section">
+          <h3>Effects</h3>
+          <div class="slider-row">
+            <label for="prop-blur">Blur</label>
+            <input id="prop-blur" type="range" min="0" max="20" step="0.5">
+            <span id="prop-blur-val" class="slider-val"></span>
+          </div>
+          <div class="switch-list">
+            <label class="switch-row"><span>Sharpen</span>
+              <input type="checkbox" id="fx-sharpen"><span class="switch"></span></label>
+            <label class="switch-row"><span>Sepia</span>
+              <input type="checkbox" id="fx-sepia"><span class="switch"></span></label>
+            <label class="switch-row"><span>Invert</span>
+              <input type="checkbox" id="fx-invert"><span class="switch"></span></label>
+            <label class="switch-row"><span>Pixelate</span>
+              <input type="checkbox" id="fx-pixelate"><span class="switch"></span></label>
+            <label class="switch-row"><span>Vignette</span>
+              <input type="checkbox" id="fx-vignette"><span class="switch"></span></label>
+            <label class="switch-row"><span>Slow zoom</span>
+              <input type="checkbox" id="fx-zoom"><span class="switch"></span></label>
+          </div>
+        </section>
+
+        <section class="prop-section">
+          <h3>Transition to next clip</h3>
+          <div id="transition-segments" class="segmented"></div>
+          <select id="prop-transition" class="visually-hidden" aria-hidden="true" tabindex="-1">
+            <option value="None">None (hard cut)</option>
+            <option value="Fade">Fade</option>
+            <option value="SlideLeft">Slide left</option>
+            <option value="SlideRight">Slide right</option>
+            <option value="Circle">Circle</option>
+          </select>
+          <div class="row">
+            <label for="prop-transition-dur">Duration</label>
+            <span class="num-wrap narrow"><input id="prop-transition-dur" type="number" min="0.2" max="1.5" step="0.1"><em>s</em></span>
+          </div>
+        </section>
+      </div>
+
+      <div id="props-text" class="hidden">
+        <section class="prop-section">
+          <h3>Text overlay</h3>
+          <label class="stack">Text <input id="text-content" type="text" class="text-input"></label>
+          <div class="row two">
+            <label>Start
+              <span class="num-wrap"><input id="text-start" type="number" min="0" step="0.1"><em>s</em></span>
+            </label>
+            <label>End
+              <span class="num-wrap"><input id="text-end" type="number" min="0" step="0.1"><em>s</em></span>
+            </label>
+          </div>
+          <div class="slider-row">
+            <label for="text-size">Size</label>
+            <input id="text-size" type="range" min="0.03" max="0.15" step="0.005">
+          </div>
+          <div class="row">
+            <label for="text-color">Color</label>
+            <input id="text-color" type="color" value="#ffffff">
+          </div>
+          <div class="row">
+            <label for="text-position">Position</label>
+            <select id="text-position" class="select">
+              <option>Top</option><option>Center</option><option selected>Bottom</option>
+            </select>
+          </div>
+          <button id="btn-text-delete" class="btn btn-subtle btn-danger btn-block">Delete text</button>
+        </section>
+      </div>
+      <div id="text-list"></div>
+    </aside>
+  </main>
+
+  <footer class="timeline-wrap">
+    <div class="timeline-toolbar">
+      <span class="timeline-title">Timeline</span>
+      <span class="timeline-hint">Click or drag to seek · transitions preview approximately, export blends exactly</span>
+      <div class="spacer"></div>
+      <label class="zoom-control" title="Timeline zoom">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>
+        <input id="timeline-zoom" type="range" min="1" max="4" step="0.1" value="1">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+      </label>
+    </div>
+    <div class="timeline-body">
+      <div class="track-heads">
+        <div class="track-head ruler-head"></div>
+        <div class="track-head" title="Video track">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/></svg>
+          <span>V1</span>
+        </div>
+        <div class="track-head music-head" title="Music track">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <span>A1</span>
+        </div>
+      </div>
+      <div class="timeline-scroll" id="timeline-scroll">
+        <div id="timeline" class="timeline">
+          <div id="timeline-ruler" class="timeline-ruler"></div>
+          <div id="timeline-track" class="timeline-track"></div>
+          <div id="music-lane" class="music-lane"></div>
+          <div id="playhead" class="playhead"></div>
+        </div>
+      </div>
+    </div>
+  </footer>
+</div>
+
+<audio id="preview-music"></audio>
+<script src="../src/model.js"></script>
+<script src="../src/history.js"></script>
+<script src="../src/pro.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
