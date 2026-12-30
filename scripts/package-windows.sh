@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Assemble Catcap-Electron-Windows.zip:
+#   official Electron win32-x64 + Catcap app + BUNDLED FFmpeg/ffprobe
+#   (gyan.dev 9.1 essentials, SHA-256 verified) in resources/ffmpeg/.
+# No first-run download needed. Env overrides for CI:
+#   DOWNLOADS, OUT, ELECTRON_VERSION, SKIP_ICON_EXE, ICON_EXE
+set -euo pipefail
+ELECTRON_VERSION="${ELECTRON_VERSION:-45.8.2}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DOWNLOADS="${DOWNLOADS:-$HOME/workspace/tools/downloads}"
+ZIP_IN="$DOWNLOADS/electron-$ELECTRON_VERSION-electron-v$ELECTRON_VERSION-win32-x64.zip"
+[ -f "$ZIP_IN" ] || ZIP_IN="$DOWNLOADS/electron-v$ELECTRON_VERSION-win32-x64.zip"
+FFMPEG_ZIP="$DOWNLOADS/ffmpeg-9.1-essentials_build.zip"
+FFMPEG_SHA256="b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
+FFMPEG_URL="https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip"
+OUT="${OUT:-$HOME/workspace/capcut-clone/Catcap-Electron-Windows.zip}"
+STAGE="$(dirname "$OUT")/.catcap-electron-pkg"
+rm -rf "$STAGE"; mkdir -p "$STAGE/Catcap" "$DOWNLOADS"
+
+# --- FFmpeg: verify pinned archive, download if missing ---
+if [ ! -f "$FFMPEG_ZIP" ]; then
+  echo "Downloading FFmpeg essentials..."
+  curl -fL "$FFMPEG_URL" -o "$FFMPEG_ZIP"
+fi
+echo "$FFMPEG_SHA256  $FFMPEG_ZIP" | sha256sum -c -
+
+unzip -q "$ZIP_IN" -d "$STAGE/Catcap"
+cd "$STAGE/Catcap"
+mv electron.exe Catcap.exe
+# Orange cat logo embedded into the exe (resedit from assets/icon.ico).
+ICON_EXE="${ICON_EXE:-$HOME/workspace/capcut-clone/.Catcap-icon.exe}"
+if [ -z "${SKIP_ICON_EXE:-}" ] && [ -f "$ICON_EXE" ]; then
+  cp "$ICON_EXE" Catcap.exe; echo "Using icon-embedded Catcap.exe"
+fi
+find locales -name "*.pak" ! -name "en-US.pak" -delete
+rm -f resources/default_app.asar
+mkdir -p resources/app resources/ffmpeg
+
+# --- Bundled FFmpeg (v3: works offline, no setup screen) ---
+unzip -q -o "$FFMPEG_ZIP" \
+  'ffmpeg-9.1-essentials_build/bin/ffmpeg.exe' \
+  'ffmpeg-9.1-essentials_build/bin/ffprobe.exe' -d "$STAGE/ffmpeg-extract"
+cp "$STAGE/ffmpeg-extract/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe" \
+   "$STAGE/ffmpeg-extract/ffmpeg-9.1-essentials_build/bin/ffprobe.exe" \
+   resources/ffmpeg/
+rm -rf "$STAGE/ffmpeg-extract"
+
+# --- App files (incl. MCP server; no tests/screenshots/vendor) ---
+cp "$ROOT/package.json" "$ROOT/main.js" "$ROOT/preload.js" \
+   "$ROOT/README.md" "$ROOT/MONETIZATION.md" resources/app/
+cp -r "$ROOT/src" "$ROOT/renderer" "$ROOT/assets" "$ROOT/mcp" resources/app/
+rm -f resources/app/assets/icon.ico
+
+# --- User-facing docs and licenses ---
+cp "$ROOT/packaging/README.txt" README.txt
+cp "$ROOT/packaging/LICENSE-Catcap.txt" LICENSE-Catcap.txt
+cp "$ROOT/packaging/LICENSE-FFmpeg.txt" LICENSE-FFmpeg.txt
+cp "$ROOT/packaging/THIRD-PARTY-NOTICES.txt" THIRD-PARTY-NOTICES.txt
+mv LICENSE LICENSE-Electron.txt
+
+cd "$STAGE"
+rm -f "$OUT"
+python3 - "$OUT" <<'PY'
+import sys, zipfile, os
+out = sys.argv[1]
+with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+    for root, dirs, files in os.walk('Catcap'):
+        for f in files:
+            p = os.path.join(root, f)
+            z.write(p, p)
+print('zipped', out)
+PY
+rm -rf "$STAGE"
+ls -lh "$OUT"
+sha256sum "$OUT"
+unzip -t "$OUT" | tail -2
+unzip -l "$OUT" | grep -E "ffmpeg.exe|ffprobe.exe|mcp/server|Catcap.exe"

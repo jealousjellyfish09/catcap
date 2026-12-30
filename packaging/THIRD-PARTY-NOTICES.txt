@@ -1,0 +1,17 @@
+Third-party notices for Catcap (Electron edition)
+==================================================
+
+Catcap itself is original software, MIT licensed (LICENSE-Catcap.txt).
+It contains no code, assets, or branding from any other video editor.
+
+Electron 45.8.2 (https://www.electronjs.org) - MIT license,
+see LICENSE-Electron.txt. Electron includes Chromium and Node.js;
+their licenses are in LICENSES.chromium.html.
+
+FFmpeg IS included in this zip: the FFmpeg 9.1 essentials build from
+gyan.dev (https://www.gyan.dev/ffmpeg/), SHA-256 verified at packaging
+time, bundled unmodified as resources/ffmpeg/ffmpeg.exe and
+resources/ffmpeg/ffprobe.exe. That FFmpeg build is licensed under the
+GNU General Public License v3 (LICENSE-FFmpeg.txt). FFmpeg source code
+is available from https://ffmpeg.org and the build scripts from
+https://github.com/GyanD/codexffmpeg.

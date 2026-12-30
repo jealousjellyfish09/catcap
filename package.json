@@ -1,0 +1,16 @@
+{
+  "description": "Catcap - a friendly desktop video editor with timeline, transitions, effects, text, music and MP4 export",
+  "license": "MIT",
+  "main": "main.js",
+  "name": "catcap",
+  "scripts": {
+    "self-test": "node scripts/self-test.js",
+    "start": "electron .",
+    "test": "node --test test/model.test.js test/history.test.js test/update.test.js test/mcp.test.js",
+    "mcp": "node mcp/server.js"
+  },
+  "version": "0.3.0",
+  "catcap": {
+    "updateRepo": "jealousjellyfish09/catcap"
+  }
+}
