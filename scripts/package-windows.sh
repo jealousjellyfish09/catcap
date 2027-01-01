@@ -3,7 +3,7 @@
 #   official Electron win32-x64 + Catcap app + BUNDLED FFmpeg/ffprobe
 #   (gyan.dev 9.1 essentials, SHA-256 verified) in resources/ffmpeg/.
 # No first-run download needed. Env overrides for CI:
-#   DOWNLOADS, OUT, ELECTRON_VERSION, SKIP_ICON_EXE, ICON_EXE
+#   DOWNLOADS, OUT, ELECTRON_VERSION, ICON_EXE, FORCE_EMBED_ICON
 set -euo pipefail
 ELECTRON_VERSION="${ELECTRON_VERSION:-45.8.2}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -50,11 +50,24 @@ echo "$FFMPEG_SHA256  $FFMPEG_ZIP" | sha256sum -c -
 xzip "$ZIP_IN" -d "$STAGE/Catcap"
 cd "$STAGE/Catcap"
 mv electron.exe Catcap.exe
-# Orange cat logo embedded into the exe (resedit from assets/icon.ico).
+# Logo C embedded into Catcap.exe (resedit from assets/icon.ico) so the
+# exe, taskbar and shortcuts show the new logo, not stock Electron/old cat.
 ICON_EXE="${ICON_EXE:-$HOME/workspace/capcut-clone/.Catcap-icon.exe}"
-if [ -z "${SKIP_ICON_EXE:-}" ] && [ -f "$ICON_EXE" ]; then
-  cp "$ICON_EXE" Catcap.exe; echo "Using icon-embedded Catcap.exe"
+if [ -f "$ICON_EXE" ] && [ -z "${FORCE_EMBED_ICON:-}" ]; then
+  cp "$ICON_EXE" Catcap.exe; echo "Using prebuilt icon-embedded Catcap.exe"
+else
+  RESEDIT_DIR="$(mktemp -d)"
+  npm install --prefix "$RESEDIT_DIR" --no-audit --no-fund resedit@3.1.1 >/dev/null
+  RESEDIT_PATH="$RESEDIT_DIR/node_modules/resedit" node \
+    "$ROOT/scripts/embed-icon.js" Catcap.exe "$ROOT/assets/icon.ico" \
+    Catcap-icon.exe
+  mv Catcap-icon.exe Catcap.exe
+  rm -rf "$RESEDIT_DIR"
+  echo "Embedded Logo C into Catcap.exe"
 fi
+# Ship icon.ico in the install dir; NSIS shortcuts point at it explicitly
+# (survives exe icon cache issues).
+cp "$ROOT/assets/icon.ico" icon.ico
 find locales -name "*.pak" ! -name "en-US.pak" -delete
 rm -f resources/default_app.asar
 mkdir -p resources/app resources/ffmpeg resources/whisper
