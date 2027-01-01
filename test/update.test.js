@@ -5,7 +5,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const update = require('../src/update');
-const pro = require('../src/pro');
 
 test('semver compare', () => {
   assert.equal(update.compareVersions('0.3.0', '0.2.9'), 1);
@@ -65,10 +64,12 @@ test('checkForUpdate: manifest override, skipped, placeholder', async () => {
   assert.equal(offline.status, 'error');
 });
 
-test('pro license key format stub', () => {
-  assert.equal(pro.isPro('CATCAP-PRO-ABCD-1234-WXYZ'), true);
-  assert.equal(pro.isPro('catcap-pro-abcd-1234-wxyz'), true);
-  assert.equal(pro.isPro(''), false);
-  assert.equal(pro.isPro('CATCAP-PRO-short'), false);
-  assert.ok(pro.PRO_FEATURES.export2160);
+
+test('release asset picks per platform', () => {
+  const data = { tag_name: 'v0.5.0', assets: [
+    { name: 'Catcap-Mac-0.5.0.zip', browser_download_url: 'https://e/mac.zip' },
+    { name: 'Catcap-Setup-0.5.0.exe', browser_download_url: 'https://e/setup.exe' },
+  ] };
+  assert.equal(update.parseRelease(data, 'darwin').downloadUrl, 'https://e/mac.zip');
+  assert.equal(update.parseRelease(data, 'win32').downloadUrl, 'https://e/setup.exe');
 });
