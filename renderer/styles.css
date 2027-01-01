@@ -1097,3 +1097,12 @@ html { position: fixed; inset: 0; }
   position: relative; z-index: 20; touch-action: none; }
 .splitter:hover, .splitter.active { background: var(--accent-soft); }
 .splitter-h { height: 6px; width: auto; cursor: row-resize; }
+
+/* v0.6.2 update reliability */
+#update-modal { z-index: 70; }
+.icon-btn.has-update { position: relative; }
+.icon-btn.has-update::after {
+  content: ''; position: absolute; top: 4px; right: 4px;
+  width: 9px; height: 9px; border-radius: 50%;
+  background: var(--accent, #ff8a2a); border: 2px solid #101114;
+}

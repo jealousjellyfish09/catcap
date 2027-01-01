@@ -1661,8 +1661,45 @@ $('btn-save-donate-url').addEventListener('click', async () => {
   } catch (e) { toast('Could not save donate link: ' + e.message, true); }
 });
 
+let queuedUpdateResult = null;
+let updateRetryTimer = null;
+function setUpdateBadge(on) {
+  ['btn-help', 'btn-update'].forEach((id) => {
+    const b = $(id);
+    if (b) b.classList.toggle('has-update', Boolean(on));
+  });
+  const u = $('btn-update');
+  if (u) u.title = on && pendingUpdate
+    ? `Catcap ${pendingUpdate.version} is available — click to download`
+    : 'Check for updates';
+}
+function blockingModalOpen() {
+  return ['welcome-modal', 'whatsnew-modal'].some((id) => {
+    const el = $(id);
+    return el && !el.classList.contains('hidden');
+  });
+}
 function showUpdateModal(result) {
   pendingUpdate = result.release;
+  setUpdateBadge(true);
+  // Never fight the welcome / What's New popup: queue and show after it
+  // closes instead of stacking or silently losing the update offer.
+  if (blockingModalOpen()) {
+    if (!queuedUpdateResult) {
+      queuedUpdateResult = result;
+      const poll = setInterval(() => {
+        if (!blockingModalOpen()) {
+          clearInterval(poll);
+          const queued = queuedUpdateResult;
+          queuedUpdateResult = null;
+          if (queued) showUpdateModal(queued);
+        }
+      }, 500);
+    } else {
+      queuedUpdateResult = result;
+    }
+    return;
+  }
   $('update-title').textContent =
     `Catcap ${result.release.version} is available`;
   $('update-subtitle').textContent =
@@ -1671,18 +1708,43 @@ function showUpdateModal(result) {
     result.release.notes || 'See the GitHub release page for what changed.';
   $('update-modal').classList.remove('hidden');
 }
-async function checkForUpdates(manual) {
+async function checkForUpdates(manual, isRetry) {
   try {
-    const result = await window.catcap.checkUpdate();
-    if (result.status === 'available') showUpdateModal(result);
-    else if (manual) {
+    const result = await window.catcap.checkUpdate(manual);
+    if (result.status === 'available') {
+      showUpdateModal(result);
+      if (manual) toast(`Catcap ${result.release.version} is available!`);
+    } else if (result.status === 'skipped') {
+      // A manual check overrides Skip: the user explicitly asked.
+      pendingUpdate = result.release;
+      setUpdateBadge(true);
+      if (manual) {
+        showUpdateModal(result);
+        toast(`Catcap ${result.release.version} is available (was skipped).`);
+      }
+    } else if (result.status === 'current') {
+      setUpdateBadge(false);
+      if (manual) {
+        toast(`Catcap is up to date (${result.currentVersion}).`);
+      }
+    } else if (result.status === 'error') {
+      if (manual) {
+        toast('Could not check for updates: ' +
+          (result.error || 'network error') +
+          ' — check internet/VPN and try again.', true);
+      }
+      // One quiet retry: startup network/VPN may not be ready at 1.2s.
+      if (!isRetry && !updateRetryTimer) {
+        updateRetryTimer = setTimeout(() => {
+          updateRetryTimer = null;
+          checkForUpdates(false, true);
+        }, 30000);
+      }
+    } else if (manual) {
       toast(result.status === 'unconfigured'
         ? 'Set your GitHub repo below first, then check again.'
-        : result.status === 'error'
-          ? 'Could not check for updates (offline?).'
-          : 'Catcap is up to date.');
+        : 'Catcap is up to date.');
       if (result.status === 'unconfigured') {
-        // Reuse the update modal as the settings surface.
         pendingUpdate = null;
         $('update-title').textContent = 'Check for updates';
         $('update-subtitle').textContent =
@@ -1695,8 +1757,16 @@ async function checkForUpdates(manual) {
     }
     return result;
   } catch (e) {
-    if (manual) toast('Could not check for updates.', true);
-    return { status: 'error' };
+    if (manual) {
+      toast('Could not check for updates: ' + (e.message || e), true);
+    }
+    if (!isRetry && !updateRetryTimer) {
+      updateRetryTimer = setTimeout(() => {
+        updateRetryTimer = null;
+        checkForUpdates(false, true);
+      }, 30000);
+    }
+    return { status: 'error', error: String(e && e.message || e) };
   }
 }
 $('btn-update').addEventListener('click', () => checkForUpdates(true));
@@ -1705,20 +1775,30 @@ $('btn-update-later').addEventListener('click', () =>
 $('btn-update-skip').addEventListener('click', async () => {
   if (pendingUpdate) {
     try { await window.catcap.skipUpdate(pendingUpdate.version); } catch (_) {}
-    toast(`Skipped Catcap ${pendingUpdate.version}.`);
+    toast(`Skipped Catcap ${pendingUpdate.version}. ` +
+      'Manual Check for updates will still show it.');
+    setUpdateBadge(false);
   }
   $('update-modal').classList.add('hidden');
 });
 $('btn-update-download').addEventListener('click', async () => {
   const url = pendingUpdate &&
     (pendingUpdate.downloadUrl || pendingUpdate.pageUrl);
-  if (url) await window.catcap.openExternal(url);
+  if (url) {
+    const res = await window.catcap.openExternal(url);
+    if (res && !res.opened) {
+      toast('Could not open browser. Go to github.com/jealousjellyfish09/catcap/releases', true);
+      return;
+    }
+  }
   $('update-modal').classList.add('hidden');
 });
 $('btn-save-repo').addEventListener('click', async () => {
   const repo = $('input-update-repo').value.trim();
   try {
-    await window.catcap.setSettings({ updateRepo: repo });
+    const res = await window.catcap.setSettings({ updateRepo: repo });
+    if (res && res.error) { toast(res.error, true); return; }
+    if (res && res.updateRepo) $('input-update-repo').value = res.updateRepo;
     toast(repo ? `Update repo saved: ${repo}` : 'Update repo cleared.');
     checkForUpdates(true);
   } catch (e) { toast('Could not save repo: ' + e.message, true); }
