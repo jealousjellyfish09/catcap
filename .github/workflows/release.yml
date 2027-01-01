@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build:
@@ -38,6 +39,36 @@ jobs:
           OUT_DIR: ${{ github.workspace }}
           FORCE_EMBED_ICON: "1"
         run: bash scripts/build-installer.sh
+      # SignPath Foundation free OSS signing (see SIGNING.md). Gated on
+      # the SIGNPATH_ORG_ID variable + SIGNPATH_API_TOKEN secret; without
+      # them the release ships unsigned exactly as before. Manual
+      # approval in SignPath is required for every release.
+      - name: Upload unsigned installer for signing
+        if: vars.SIGNPATH_ORG_ID != ''
+        id: upload-unsigned-installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installer
+          path: Catcap-Setup-*.exe
+      - name: Sign installer with SignPath
+        if: vars.SIGNPATH_ORG_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORG_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'catcap' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_SLUG || 'windows-installer' }}
+          github-artifact-id: ${{ steps.upload-unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+      - name: Replace installer with signed build
+        if: vars.SIGNPATH_ORG_ID != ''
+        shell: bash
+        run: |
+          ls -lh signed/
+          cp signed/Catcap-Setup-*.exe .
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -66,7 +97,7 @@ jobs:
       - name: Package Catcap.app (arm64, bundled FFmpeg + whisper)
         env:
           DOWNLOADS: ${{ runner.temp }}/downloads
-          OUT: ${{ github.workspace }}/Catcap-Mac-0.6.0.zip
+          OUT: ${{ github.workspace }}/Catcap-Mac-${{ github.ref_name }}.zip
           WHISPER_DIR: /tmp/whisper-build/bin
         run: bash scripts/package-mac.sh
       - name: Publish GitHub Release (Mac)
