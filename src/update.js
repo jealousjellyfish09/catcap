@@ -28,8 +28,17 @@ function compareVersions(a, b) {
 }
 
 function isPlaceholderRepo(repo) {
-  return !repo || repo.includes('..') || !/^[\w.-]+\/[\w.-]+$/.test(repo) ||
+  return !repo || typeof repo !== 'string' || repo.includes('..') ||
+    !/^[\w.-]+\/[\w.-]+$/.test(repo.trim()) ||
     /YOUR_|OWNER|placeholder/i.test(repo);
+}
+
+// A saved settings repo must never permanently break updates: only a
+// valid owner/name overrides the repo baked into package.json.
+function resolveUpdateRepo(settingsRepo, fallbackRepo) {
+  const saved = typeof settingsRepo === 'string' ? settingsRepo.trim() : '';
+  if (saved && !isPlaceholderRepo(saved)) return saved;
+  return isPlaceholderRepo(fallbackRepo) ? '' : String(fallbackRepo).trim();
 }
 
 // Normalize a GitHub release object (or a local manifest with the same
@@ -67,7 +76,9 @@ function fetchJson(url) {
       res.on('data', (d) => { body += d; if (body.length > 2e6) req.destroy(new Error('Update response too large')); });
       res.on('end', () => {
         if (res.statusCode !== 200) {
-          return reject(new Error(`GitHub API HTTP ${res.statusCode}`));
+          return reject(new Error(`GitHub API HTTP ${res.statusCode}` +
+          (res.statusCode === 403 || res.statusCode === 429
+            ? ' (rate limited or blocked — try again later, VPN off)' : '')));
         }
         try { resolve(JSON.parse(body)); }
         catch (e) { reject(new Error('Bad JSON from GitHub API')); }
@@ -95,18 +106,23 @@ async function checkForUpdate(options) {
     }
     const release = parseRelease(data, opts.platform || process.platform);
     if (!release) return { status: 'error', error: 'Could not parse release info' };
+    const skipped = parseVersion(opts.skippedVersion) ? opts.skippedVersion : null;
     if (compareVersions(release.version, opts.currentVersion) <= 0) {
-      return { status: 'current', currentVersion: opts.currentVersion, release };
+      return { status: 'current', currentVersion: opts.currentVersion, release,
+               clearSkipped: Boolean(skipped &&
+                 compareVersions(opts.currentVersion, skipped) >= 0) };
     }
-    if (opts.skippedVersion &&
-        compareVersions(release.version, opts.skippedVersion) <= 0) {
-      return { status: 'skipped', currentVersion: opts.currentVersion, release };
+    if (skipped && compareVersions(release.version, skipped) <= 0) {
+      return { status: 'skipped', currentVersion: opts.currentVersion, release,
+               skippedVersion: skipped };
     }
-    return { status: 'available', currentVersion: opts.currentVersion, release };
+    // Newer than the skipped version: offer it and clear the old skip.
+    return { status: 'available', currentVersion: opts.currentVersion, release,
+             clearSkipped: Boolean(skipped) };
   } catch (e) {
     return { status: 'error', error: String(e && e.message || e) };
   }
 }
 
-module.exports = { parseVersion, compareVersions, isPlaceholderRepo, parseRelease,
-                   parseRelease, checkForUpdate, fetchJson };
+module.exports = { parseVersion, compareVersions, isPlaceholderRepo,
+                   resolveUpdateRepo, parseRelease, checkForUpdate, fetchJson };
