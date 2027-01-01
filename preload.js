@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld('catcap', {
   onExportProgress: (cb) => ipcRenderer.on('export:progress', (_e, f) => cb(f)),
   showItem: (p) => ipcRenderer.invoke('shell:show-item', p),
   appInfo: () => ipcRenderer.invoke('app:info'),
-  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  checkUpdate: (manual) => ipcRenderer.invoke('update:check', Boolean(manual)),
   skipUpdate: (v) => ipcRenderer.invoke('update:skip', v),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),

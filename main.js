@@ -211,6 +211,13 @@ function createWindow() {
       }, 1600);
     }
   });
+  mainWindow.webContents.on('console-message', (event) => {
+    const level = event.level === 'error' ? 3 : event.level === 'warning' ? 2 : 0;
+    if (level >= 2) {
+      log(`Renderer console[${event.level}] ${event.message} ` +
+        `(${event.sourceId}:${event.lineNumber})`);
+    }
+  });
   mainWindow.webContents.on('did-fail-load', (_e, code, desc) =>
     log(`Renderer failed to load: ${code} ${desc}`));
   mainWindow.webContents.on('render-process-gone', (_e, details) =>
@@ -432,21 +439,27 @@ ipcMain.handle('export:cancel', () => {
 
 ipcMain.handle('app:info', () => ({
   name: 'Catcap', version: pkg.version,
-  updateRepo: loadSettings().updateRepo || (pkg.catcap && pkg.catcap.updateRepo) || '',
+  updateRepo: updateChecker.resolveUpdateRepo(loadSettings().updateRepo,
+    pkg.catcap && pkg.catcap.updateRepo),
   donateUrl: donate.resolveDonateUrl(loadSettings().donateUrl,
     pkg.catcap && pkg.catcap.donateUrl),
 }));
-ipcMain.handle('update:check', async () => {
+ipcMain.handle('update:check', async (_e, manual) => {
   const settings = loadSettings();
+  const repo = updateChecker.resolveUpdateRepo(settings.updateRepo,
+    pkg.catcap && pkg.catcap.updateRepo);
   const result = await updateChecker.checkForUpdate({
     currentVersion: pkg.version,
-    repo: settings.updateRepo || (pkg.catcap && pkg.catcap.updateRepo),
+    repo,
     skippedVersion: settings.skippedVersion,
     manifestPath: updateManifestPath(),
   });
-  log(`Update check: ${result.status}` +
+  if (result.clearSkipped) saveSettings({ skippedVersion: null });
+  log(`Update check (${manual ? 'manual' : 'auto'}): ${result.status}` +
+    ` current=${pkg.version} repo=${repo || '(none)'}` +
+    (settings.skippedVersion ? ` skipped=${settings.skippedVersion}` : '') +
     (result.release ? ` latest=${result.release.version}` : '') +
-    (result.error ? ` (${result.error})` : ''));
+    (result.error ? ` error=${result.error}` : ''));
   return result;
 });
 ipcMain.handle('update:skip', (_e, version) => {
@@ -456,8 +469,14 @@ ipcMain.handle('update:skip', (_e, version) => {
 ipcMain.handle('settings:get', () => loadSettings());
 ipcMain.handle('settings:set', (_e, patch) => {
   const allowed = {};
+  let repoError = null;
   if (patch && typeof patch.updateRepo === 'string') {
-    allowed.updateRepo = patch.updateRepo.trim();
+    const repo = patch.updateRepo.trim();
+    if (repo && updateChecker.isPlaceholderRepo(repo)) {
+      repoError = 'Update repo must look like owner/name — not saved.';
+    } else {
+      allowed.updateRepo = repo;
+    }
   }
   if (patch && typeof patch.lastSeenVersion === 'string') {
     allowed.lastSeenVersion = patch.lastSeenVersion.trim().slice(0, 32);
@@ -468,7 +487,7 @@ ipcMain.handle('settings:set', (_e, patch) => {
   if (patch && patch.layout && typeof patch.layout === 'object') {
     allowed.layout = patch.layout;
   }
-  let error = null;
+  let error = repoError;
   if (patch && typeof patch.donateUrl === 'string') {
     const url = donate.normalizeDonateUrl(patch.donateUrl);
     if (url && !donate.isValidDonateUrl(url)) {
@@ -478,7 +497,8 @@ ipcMain.handle('settings:set', (_e, patch) => {
     }
   }
   const next = saveSettings(allowed);
-  return { updateRepo: next.updateRepo || '',
+  return { updateRepo: updateChecker.resolveUpdateRepo(next.updateRepo,
+             pkg.catcap && pkg.catcap.updateRepo),
            donateUrl: donate.resolveDonateUrl(next.donateUrl,
              pkg.catcap && pkg.catcap.donateUrl), error };
 });
