@@ -15,3 +15,18 @@ resources/ffmpeg/ffprobe.exe. That FFmpeg build is licensed under the
 GNU General Public License v3 (LICENSE-FFmpeg.txt). FFmpeg source code
 is available from https://ffmpeg.org and the build scripts from
 https://github.com/GyanD/codexffmpeg.
+
+whisper.cpp IS included for offline auto-captions: whisper-cli.exe and
+ggml DLLs from the official ggml-org/whisper.cpp b5907 Windows x64 build,
+plus the ggml-tiny-q5_1 model (OpenAI Whisper weights converted to GGML).
+whisper.cpp and the model weights are MIT licensed
+(https://github.com/ggml-org/whisper.cpp). Bundled unmodified in
+resources/whisper/, SHA-256 verified at packaging time.
+
+macOS build: FFmpeg/ffprobe are the Martin Riedl static builds 9.0.2
+(arm64, https://ffmpeg.martin-riedl.de), SHA-256 pinned in
+scripts/package-mac.sh, bundled unmodified in
+Catcap.app/Contents/Resources/ffmpeg/. GPL v3 (LICENSE-FFmpeg.txt);
+source from https://ffmpeg.org. The whisper.cpp tiny model is bundled
+in Resources/whisper/; the whisper-cli engine in release builds is
+compiled from official ggml-org/whisper.cpp b5907 source (MIT).

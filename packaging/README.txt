@@ -2,9 +2,11 @@ Catcap - your own small video editor
 =====================================
 
 HOW TO START
-1. Unzip this folder somewhere on your PC (for example your Desktop).
-   Do not run Catcap from inside the zip file.
-2. Double-click Catcap.exe.
+- Installer: double-click Catcap-Setup-0.5.0.exe, click Install, then
+  open Catcap from the Start Menu or Desktop shortcut. Uninstall any
+  time from Windows Settings > Apps > Catcap.
+- Zip: unzip somewhere on your PC (not inside the zip), then
+  double-click Catcap.exe.
 3. Windows may show a blue SmartScreen warning because Catcap is not
    signed with a paid certificate. Click "More info", then "Run anyway".
 4. That's it. FFmpeg (the free video engine) is already included in
@@ -25,6 +27,12 @@ HOW TO EDIT
   its volume on the left side.
 - Choose Format (16:9 wide, 9:16 vertical for phones, 1:1 square) and
   Quality at the top, then click "Export".
+- Captions: press "Captions" for free offline auto-captions, edit the
+  lines, style them, or import/export .srt subtitles.
+- Effects: glitch, RGB split, film grain, light leak, shake, zoom
+  punch, reverse, freeze frame, green screen (chroma key), background
+  blur, smooth slow-mo, cinematic grades, whip/zoom/glitch transitions,
+  animated text, and picture-in-picture overlays.
 
 PRO MOVES
 - Drag clips on the timeline to reorder them; drag a clip's left or
@@ -55,11 +63,12 @@ GOOD TO KNOW
 - If Catcap ever fails to start, it writes what happened into
   catcap-log.txt in this folder. Send that file to Pax.
 
-UPDATES, PRO, AND AI AGENTS
+UPDATES, DONATE, AND AI AGENTS
 - When a new Catcap version is released on GitHub, a popup tells you on
   startup. The circular-arrow button at the top checks any time.
-- Catcap Pro (crown button) unlocks 4K export. The core editor is free
-  forever with no watermark.
+- Catcap is free forever: every feature including 4K export, no
+  watermark, no paywall. The Donate button (heart, top bar) opens the
+  Patreon page if you want to support development.
 - AI tools can drive Catcap through its MCP server:
   resources/app/mcp/server.js (see the GitHub repo's mcp/README.md).
 
