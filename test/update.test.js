@@ -73,3 +73,30 @@ test('release asset picks per platform', () => {
   assert.equal(update.parseRelease(data, 'darwin').downloadUrl, 'https://e/mac.zip');
   assert.equal(update.parseRelease(data, 'win32').downloadUrl, 'https://e/setup.exe');
 });
+
+test('resolveUpdateRepo: bad saved repo cannot break updates', () => {
+  assert.equal(update.resolveUpdateRepo('', 'jealousjellyfish09/catcap'),
+    'jealousjellyfish09/catcap');
+  assert.equal(update.resolveUpdateRepo('garbage!!', 'jealousjellyfish09/catcap'),
+    'jealousjellyfish09/catcap');
+  assert.equal(update.resolveUpdateRepo('YOUR_NAME/catcap', 'jealousjellyfish09/catcap'),
+    'jealousjellyfish09/catcap');
+  assert.equal(update.resolveUpdateRepo('someone/other', 'jealousjellyfish09/catcap'),
+    'someone/other');
+  assert.equal(update.resolveUpdateRepo(null, ''), '');
+});
+
+test('newer than skipped is available and clears skip', async () => {
+  const r = await update.checkForUpdate({
+    currentVersion: '0.5.0', repo: 'someone/catcap', skippedVersion: '0.6.0',
+    fetchJsonImpl: async () => ({ tag_name: 'v0.6.1', assets: [] }),
+  });
+  assert.equal(r.status, 'available');
+  assert.equal(r.clearSkipped, true);
+  const cur = await update.checkForUpdate({
+    currentVersion: '0.6.1', repo: 'someone/catcap', skippedVersion: '0.6.0',
+    fetchJsonImpl: async () => ({ tag_name: 'v0.6.1', assets: [] }),
+  });
+  assert.equal(cur.status, 'current');
+  assert.equal(cur.clearSkipped, true);
+});
