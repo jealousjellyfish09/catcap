@@ -34,12 +34,18 @@ function isPlaceholderRepo(repo) {
 
 // Normalize a GitHub release object (or a local manifest with the same
 // shape) into what the popup needs.
-function parseRelease(data) {
+function parseRelease(data, platform) {
   if (!data || typeof data !== 'object') return null;
   const version = parseVersion(data.tag_name || data.version || data.name);
   if (!version) return null;
   const assets = Array.isArray(data.assets) ? data.assets : [];
-  const zip = assets.find((a) => /\.zip$/i.test(a.name || '')) || assets[0] || null;
+  const zip = (platform === 'darwin'
+      ? assets.find((a) => /mac.*\.zip$/i.test(a.name || ''))
+      : platform === 'win32'
+        ? assets.find((a) => /setup.*\.exe$/i.test(a.name || '')) ||
+          assets.find((a) => /windows.*\.zip$/i.test(a.name || ''))
+        : null) ||
+    assets.find((a) => /\.zip$/i.test(a.name || '')) || assets[0] || null;
   return {
     version: version.raw,
     name: data.name || `Catcap ${version.raw}`,
@@ -87,7 +93,7 @@ async function checkForUpdate(options) {
       data = await fetchImpl(
         `https://api.github.com/repos/${opts.repo}/releases/latest`);
     }
-    const release = parseRelease(data);
+    const release = parseRelease(data, opts.platform || process.platform);
     if (!release) return { status: 'error', error: 'Could not parse release info' };
     if (compareVersions(release.version, opts.currentVersion) <= 0) {
       return { status: 'current', currentVersion: opts.currentVersion, release };

@@ -67,14 +67,20 @@ function thumbnail(ffmpegPath, filePath, kind) {
 function fontFile() {
   const candidates = process.platform === 'win32'
     ? ['C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/segoeui.ttf', 'C:/Windows/Fonts/calibri.ttf']
-    : ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
-       '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'];
+    : process.platform === 'darwin'
+      ? ['/System/Library/Fonts/Supplemental/Arial Bold.ttf',
+         '/System/Library/Fonts/Supplemental/Arial.ttf',
+         '/Library/Fonts/Arial.ttf',
+         '/System/Library/Fonts/Helvetica.ttc']
+      : ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+         '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'];
   return candidates.find((p) => fs.existsSync(p)) || null;
 }
 
 // Export project to MP4. onProgress(0..1). Returns {promise, cancel}.
-function exportProject(ffmpegPath, project, outputPath, onProgress) {
-  const { args, total } = model.buildExport(project, outputPath, { fontFile: fontFile() });
+function exportProject(ffmpegPath, project, outputPath, onProgress, options) {
+  const { args, total } = model.buildExport(project, outputPath,
+    Object.assign({ fontFile: fontFile() }, options || {}));
   const child = spawn(ffmpegPath, args, { windowsHide: true });
   let stderr = '';
   let stdoutBuf = '';

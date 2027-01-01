@@ -11,21 +11,61 @@
     Cool:    { brightness: 0,    contrast: 1.05, saturation: 1.1,  hue: 8 },
     Mono:    { brightness: 0,    contrast: 1.1,  saturation: 0,    hue: 0 },
     Vintage: { brightness: 0.06, contrast: 0.9,  saturation: 0.7,  hue: -5 },
+    TealOrange: { brightness: 0.01, contrast: 1.12, saturation: 1.25, hue: 0 },
+    Cinematic: { brightness: -0.02, contrast: 1.18, saturation: 0.85, hue: 0 },
+    FadedFilm: { brightness: 0.08, contrast: 0.82, saturation: 0.65, hue: -4 },
+  };
+
+  // LUT-style grades applied after eq (colorbalance/curves approximations).
+  const GRADE_FILTERS = {
+    TealOrange: 'colorbalance=rs=-0.08:gs=0.02:bs=0.12:rh=0.10:gh=0.02:bh=-0.10',
+    Cinematic: 'curves=all=0/0.03 0.25/0.22 0.75/0.80 1/0.97,colorbalance=bs=0.06:bh=-0.04',
+    FadedFilm: 'curves=all=0/0.10 0.5/0.52 1/0.92,colorbalance=rh=0.06:bh=-0.05',
+    Vintage: 'curves=all=0/0.06 1/0.94',
   };
 
   const XFADE_NAMES = {
     Fade: 'fade',
     SlideLeft: 'slideleft',
     SlideRight: 'slideright',
+    SlideUp: 'slideup',
+    SlideDown: 'slidedown',
     Circle: 'circleopen',
+    CircleClose: 'circleclose',
+    WhipPan: 'smoothleft',
+    WhipPanRight: 'smoothright',
+    Zoom: 'zoomin',
+    Glitch: 'pixelize',
+    DipBlack: 'fadeblack',
+    DipWhite: 'fadewhite',
+    WipeLeft: 'wipeleft',
+    WipeRight: 'wiperight',
+    Dissolve: 'dissolve',
+    Radial: 'radial',
+    Diagonal: 'diagtl',
   };
+  const TRANSITION_NAMES = ['None', ...Object.keys(XFADE_NAMES)];
+  const TEXT_ANIMATIONS = ['None', 'Typewriter', 'Fade', 'Pop', 'SlideUp'];
+  const EFFECT_NAMES = ['blur', 'sharpen', 'sepia', 'invert', 'pixelate',
+    'vignette', 'zoom', 'glitch', 'rgbSplit', 'filmGrain', 'lightLeak',
+    'shake', 'zoomPunch', 'reverse', 'freeze', 'chromaKey', 'bgBlur',
+    'smoothSlow'];
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const f3 = (v) => Number(v).toFixed(3);
 
   function defaultEffects() {
     return { blur: 0, sharpen: false, sepia: false, invert: false,
-             pixelate: false, vignette: false, zoom: false };
+             pixelate: false, vignette: false, zoom: false,
+             glitch: false, rgbSplit: false, filmGrain: false,
+             lightLeak: false, shake: false, zoomPunch: false,
+             reverse: false, freeze: false, chromaKey: false,
+             chromaColor: '#00ff00', bgBlur: false, smoothSlow: false };
+  }
+  function defaultCaptionStyle() {
+    return { size: 0.055, color: '#ffffff', highlightColor: '#ffb020',
+             boxColor: '#000000', boxOpacity: 0.55, position: 'Bottom',
+             wordHighlight: true };
   }
 
   function newClip(id, media) {
@@ -38,14 +78,18 @@
       transitionToNext: 'None', transitionDuration: 0.5,
       effects: defaultEffects(),
       audioFadeIn: 0, audioFadeOut: 0,
+      reframe: 'Fit', lutPath: '',
+      audioTools: { noiseReduce: false, normalize: false, voiceEnhance: false },
     };
   }
 
   function newProject() {
     return {
       format: 'catcap-electron', version: 1, name: 'Untitled',
-      media: [], clips: [], texts: [],
+      media: [], clips: [], texts: [], captions: [],
+      captionStyle: defaultCaptionStyle(), overlays: [],
       musicMediaId: null, musicVolume: 0.5, musicFadeIn: 0, musicFadeOut: 0,
+      markers: [], graphics: [], musicDucking: false,
       aspect: '16:9', exportLongSide: 1080, nextId: 1,
     };
   }
@@ -151,6 +195,24 @@
     }
     if (fx.vignette && clip.filter !== 'Vintage') out.push('vignette=PI/5');
     if (fx.zoom) out.push(`zoompan=z='min(pzoom+0.0015,1.5)':d=1:s=${w}x${h}:fps=30`);
+    if (fx.zoomPunch) out.push(`zoompan=z='if(lt(on,12),1+0.35*on/12,1.35)':d=1:s=${w}x${h}:fps=30`);
+    if (fx.shake) {
+      out.push(`scale=${Math.round(w * 1.06)}:${Math.round(h * 1.06)}`);
+      out.push(`crop=${w}:${h}:'(iw-ow)/2+${Math.round(w * 0.012)}*sin(2*PI*t*9)':'(ih-oh)/2+${Math.round(h * 0.012)}*cos(2*PI*t*11)'`);
+    }
+    if (fx.rgbSplit) out.push('chromashift=cbh=6:crh=-6:cbv=0:crv=0');
+    if (fx.glitch) {
+      out.push('chromashift=cbh=10:crh=-10:cbv=4:crv=-4');
+      out.push('noise=alls=28:allf=t+u');
+      out.push(`scale=${Math.round(w * 1.04)}:${Math.round(h * 1.04)}`);
+      out.push(`crop=${w}:${h}:'(iw-ow)/2+${Math.round(w * 0.012)}*sin(2*PI*t*23)':'(ih-oh)/2'`);
+    }
+    if (fx.filmGrain) out.push('noise=alls=14:allf=t+u');
+    if (fx.lightLeak) {
+      out.push('colorbalance=rh=0.22:gh=0.08:bh=-0.14:rs=0.10:bs=-0.08');
+      out.push('eq=brightness=0.05:saturation=1.12');
+    }
+    if (GRADE_FILTERS[clip.filter]) out.push(GRADE_FILTERS[clip.filter]);
     return out;
   }
 
@@ -180,6 +242,46 @@
       .replace(/[\n\r]/g, ' ');
   }
 
+  function srtTimeToSecs(t) {
+    const m = String(t).trim().match(/(\d+):(\d+):(\d+)[,.](\d+)/);
+    if (!m) return 0;
+    return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4]) / 1000;
+  }
+  function secsToSrtTime(s) {
+    s = Math.max(0, s || 0);
+    const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+    const sec = Math.floor(s % 60), ms = Math.round((s - Math.floor(s)) * 1000);
+    const p2 = (n) => String(n).padStart(2, '0');
+    return `${p2(h)}:${p2(m)}:${p2(sec)},${String(ms).padStart(3, '0')}`;
+  }
+  function parseSrt(text) {
+    const out = [];
+    const blocks = String(text || '').replace(/\r/g, '').split(/\n\s*\n/);
+    blocks.forEach((b) => {
+      const lines = b.split('\n').filter((l) => l.trim() !== '');
+      const ti = lines.findIndex((l) => l.includes('-->'));
+      if (ti < 0) return;
+      const [a, z] = lines[ti].split('-->');
+      const body = lines.slice(ti + 1).join(' ')
+        .replace(/<[^>]+>/g, '').trim();
+      if (!body) return;
+      out.push({ start: srtTimeToSecs(a), end: Math.max(srtTimeToSecs(z), srtTimeToSecs(a) + 0.1),
+                 text: body });
+    });
+    return out.sort((x, y) => x.start - y.start);
+  }
+  function captionsToSrt(captions) {
+    return (captions || []).map((c, i) =>
+      `${i + 1}\n${secsToSrtTime(c.start)} --> ${secsToSrtTime(c.end)}\n${c.text}\n`
+    ).join('\n');
+  }
+  function hexToFfmpegColor(c, fallback) {
+    if (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)) {
+      return '0x' + c.slice(1).toUpperCase();
+    }
+    return fallback || '0xFFFFFF';
+  }
+
   // Build ffmpeg args (without program name) for exporting project to
   // outputPath. options.fontFile: path or null. Returns {args, graph, total}.
   function buildExport(project, outputPath, options) {
@@ -189,6 +291,8 @@
     const total = totalDuration(project);
     const args = ['-y', '-v', 'error', '-progress', 'pipe:1', '-nostats'];
     let graph = '';
+    const fontPart = options.fontFile
+      ? `fontfile='${String(options.fontFile).replace(/:/g, '\\:')}':` : '';
 
     project.clips.forEach((clip) => {
       const media = mediaById(project, clip.mediaId);
@@ -205,27 +309,89 @@
       args.push('-i', media.path);
       musicInput = project.clips.length;
     }
+    // Overlay / picture-in-picture inputs after music.
+    const overlays = (project.overlays || []).filter((o) =>
+      mediaById(project, o.mediaId));
+    let nextInput = project.clips.length + (musicInput >= 0 ? 1 : 0);
+    overlays.forEach((ov) => {
+      const media = mediaById(project, ov.mediaId);
+      if (media.kind === 'image') {
+        args.push('-loop', '1', '-t', f3(Math.max(0.1, (ov.end - ov.start) || 3)));
+      }
+      args.push('-i', media.path);
+      ov._input = nextInput++;
+    });
 
     project.clips.forEach((clip, i) => {
       const media = mediaById(project, clip.mediaId);
       const eq = combinedEq(clip);
-      let v = `[${i}:v]trim=start=${f3(clip.trimStart)}:end=${f3(clip.trimEnd)},` +
-        `setpts=(PTS-STARTPTS)/${clip.speed.toFixed(4)},fps=30,` +
-        `scale=${w}:${h}:force_original_aspect_ratio=decrease,` +
-        `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1,` +
-        `eq=brightness=${eq.brightness.toFixed(3)}:contrast=${eq.contrast.toFixed(3)}:saturation=${eq.saturation.toFixed(3)}`;
-      if (Math.abs(eq.hue) > 0.01) v += `,hue=h=${eq.hue.toFixed(1)}`;
-      if (clip.filter === 'Vintage') v += ',vignette=PI/5';
-      effectFilters(clip, w, h).forEach((fx) => { v += ',' + fx; });
-      v += `,fps=30,settb=AVTB,format=yuv420p[v${i}];\n`;
-      graph += v;
-
+      const fx = clip.effects || {};
       const dur = clipDuration(clip);
+      const speed = clamp(clip.speed || 1, 0.1, 4);
+      // Base chain: trim -> speed -> fit -> grade/effects.
+      let head;
+      if (fx.freeze && media.kind !== 'image') {
+        // Hold the frame at trimStart for the whole clip duration.
+        head = `[${i}:v]trim=start=${f3(clip.trimStart)}:end=${f3(clip.trimStart + 0.05)},` +
+          `setpts=PTS-STARTPTS,fps=30,loop=loop=-1:size=2:start=0,` +
+          `trim=duration=${f3(dur)},setpts=PTS-STARTPTS`;
+      } else {
+        head = `[${i}:v]trim=start=${f3(clip.trimStart)}:end=${f3(clip.trimEnd)},` +
+          `setpts=(PTS-STARTPTS)/${speed.toFixed(4)}`;
+        if (fx.smoothSlow && speed < 0.99 && media.kind === 'video') {
+          head += `,minterpolate=fps=30:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`;
+        }
+        if (fx.reverse && media.kind === 'video') head += ',reverse';
+      }
+      // Auto-reframe crop presets fill the frame (honest crop, no face
+      // tracking); Fit letterboxes as before.
+      const cropX = clip.reframe === 'Left' ? '0'
+        : clip.reframe === 'Right' ? 'iw-ow' : '(iw-ow)/2';
+      const fit = (clip.reframe && clip.reframe !== 'Fit')
+        ? `scale=${w}:${h}:force_original_aspect_ratio=increase,` +
+          `crop=${w}:${h}:${cropX}:(ih-oh)/2,setsar=1`
+        : `scale=${w}:${h}:force_original_aspect_ratio=decrease,` +
+          `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
+      const lutPart = clip.lutPath
+        ? `,lut3d=file='${String(clip.lutPath).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")}'`
+        : '';
+      const grade = `eq=brightness=${eq.brightness.toFixed(3)}:contrast=${eq.contrast.toFixed(3)}:saturation=${eq.saturation.toFixed(3)}` +
+        (Math.abs(eq.hue) > 0.01 ? `,hue=h=${eq.hue.toFixed(1)}` : '') +
+        (clip.filter === 'Vintage' ? ',vignette=PI/5' : '');
+      const fxChain = effectFilters(clip, w, h).join(',');
+      const tail = `fps=30,settb=AVTB,format=yuv420p[v${i}];\n`;
+
+      if (fx.bgBlur) {
+        // Blurred-fill background (classic 9:16 look) instead of black bars.
+        graph += `${head},fps=30,split=2[bg${i}][fg${i}];\n` +
+          `[bg${i}]scale=${w}:${h}:force_original_aspect_ratio=increase,` +
+          `crop=${w}:${h},gblur=sigma=28,eq=brightness=-0.06[bgb${i}];\n` +
+          `[fg${i}]${fit},${grade}${fxChain ? ',' + fxChain : ''}${lutPart}[fgb${i}];\n` +
+          `[bgb${i}][fgb${i}]overlay=(W-w)/2:(H-h)/2,${tail}`;
+      } else if (fx.chromaKey) {
+        const key = hexToFfmpegColor(fx.chromaColor, '0x00FF00');
+        graph += `color=c=black:s=${w}x${h}:r=30:d=${f3(dur)}[ckbg${i}];\n` +
+          `${head},fps=30,${fit},${grade}${fxChain ? ',' + fxChain : ''}${lutPart},` +
+          `format=yuva420p,chromakey=${key}:0.18:0.08[ckfg${i}];\n` +
+          `[ckbg${i}][ckfg${i}]overlay=0:0:shortest=1,${tail}`;
+      } else {
+        graph += `${head},fps=30,${fit},${grade}` +
+          (fxChain ? ',' + fxChain : '') + lutPart + `,${tail}`;
+      }
+
+      const at = clip.audioTools || {};
+      const audioToolFilters = [
+        at.noiseReduce ? 'afftdn=nf=-25' : '',
+        at.voiceEnhance ? 'highpass=f=90,acompressor=threshold=-18dB:ratio=3:attack=5:release=120,equalizer=f=3000:t=q:w=1:g=3' : '',
+        at.normalize ? 'loudnorm=I=-16:TP=-1.5:LRA=11' : '',
+      ].filter(Boolean);
+      const audioToolPart = audioToolFilters.length
+        ? ',' + audioToolFilters.join(',') : '';
       const fades = audioFadeFilters(clip.audioFadeIn, clip.audioFadeOut, dur);
       const fadePart = fades.length ? ',' + fades.join(',') : '';
-      if (media.hasAudio && media.kind === 'video') {
+      if (media.hasAudio && media.kind === 'video' && !fx.freeze) {
         graph += `[${i}:a]atrim=start=${f3(clip.trimStart)}:end=${f3(clip.trimEnd)},` +
-          `asetpts=PTS-STARTPTS,${atempoChain(clip.speed)},volume=${clip.volume.toFixed(3)}${fadePart},` +
+          `asetpts=PTS-STARTPTS${fx.reverse ? ',areverse' : ''},${atempoChain(speed)},volume=${clip.volume.toFixed(3)}${audioToolPart}${fadePart},` +
           `aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a${i}];\n`;
       } else {
         graph += `anullsrc=channel_layout=stereo:sample_rate=48000,atrim=0:${f3(dur)},` +
@@ -260,20 +426,186 @@
     graph += `[${vAcc}]null[vcat];\n[${aAcc}]anull[acat];\n`;
 
     let vLabel = 'vcat';
+    // Overlay / PiP track composited over the main timeline.
+    overlays.forEach((ov, j) => {
+      const media = mediaById(project, ov.mediaId);
+      const scaleW = Math.max(64, Math.round(w * clamp(ov.scale || 0.32, 0.08, 1)));
+      const start = Math.max(0, ov.start || 0);
+      const end = Math.max(start + 0.1, ov.end || start + 3);
+      const posMap = {
+        'BottomRight': `W-w-${Math.round(w * 0.03)}:H-h-${Math.round(h * 0.04)}`,
+        'BottomLeft': `${Math.round(w * 0.03)}:H-h-${Math.round(h * 0.04)}`,
+        'TopRight': `W-w-${Math.round(w * 0.03)}:${Math.round(h * 0.04)}`,
+        'TopLeft': `${Math.round(w * 0.03)}:${Math.round(h * 0.04)}`,
+        'Center': '(W-w)/2:(H-h)/2',
+      };
+      const pos = posMap[ov.position] || posMap.BottomRight;
+      const ovFx = ov.chromaKey
+        ? `,format=yuva420p,chromakey=${hexToFfmpegColor(ov.chromaColor, '0x00FF00')}:0.18:0.08`
+        : (ov.kf ? ',format=yuva420p' : '');
+      // Keyframes-lite: linear scale + opacity between start and end.
+      let scalePart = `scale=${scaleW}:-2`;
+      let alphaPart = '';
+      if (ov.kf) {
+        const kf = ov.kf;
+        const ramp = (a, b) => `(${Number(a).toFixed(3)}+(${Number(b).toFixed(3)}-${Number(a).toFixed(3)})*min(1\\,max(0\\,on/${Math.max(1, Math.round(30 * (end - start)))})))`;
+        const padW = Math.max(32, Math.round(w * Math.max(kf.scaleFrom ?? 0, kf.scaleTo ?? ov.scale ?? 0.32)) & ~1);
+        const padH = Math.max(32, Math.round(padW * 9 / 16) & ~1);
+        // Animated scale via zoompan inside a fixed-size overlay canvas
+        // (mid-stream frame resizing is not allowed in a filter graph).
+        const zFrom = Math.max(0.1, (kf.scaleFrom ?? ov.scale ?? 0.32) /
+          Math.max(0.01, kf.scaleTo ?? ov.scale ?? 0.32));
+        scalePart = `scale=${padW}:${padH},format=yuva420p,` +
+          `zoompan=z='${ramp(zFrom, 1)}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${padW}x${padH}:fps=30`;
+        // Opacity keyframe via alpha fade across the overlay span.
+        const oFrom = kf.opacityFrom ?? 1, oTo = kf.opacityTo ?? 1;
+        alphaPart = oTo >= oFrom
+          ? `,fade=t=in:st=${f3(start)}:d=${f3(end - start)}:alpha=1`
+          : `,fade=t=out:st=${f3(start)}:d=${f3(end - start)}:alpha=1`;
+      }
+      const trimPart = media.kind === 'image'
+        ? `trim=duration=${f3(end - start)},setpts=PTS-STARTPTS+${f3(start)}/TB`
+        : `trim=start=${f3(ov.trimStart || 0)}:end=${f3((ov.trimStart || 0) + (end - start))},` +
+          `setpts=PTS-STARTPTS+${f3(start)}/TB`;
+      graph += `[${ov._input}:v]${trimPart},fps=30,${scalePart}${ovFx}${alphaPart}[ov${j}];\n` +
+        `[${vLabel}][ov${j}]overlay=${pos}:enable='between(t,${f3(start)},${f3(end)})'[vov${j}];\n`;
+      vLabel = `vov${j}`;
+      delete ov._input;
+    });
+
+    // Text overlays with animation presets. Export approximations:
+    // Fade = alpha ramp, Pop = fontsize ramp, SlideUp = y ramp,
+    // Typewriter = one drawtext per character appearing in sequence.
     (project.texts || []).forEach((text, j) => {
-      const out = `vt${j}`;
       const fontsize = Math.round(h * clamp(text.size || 0.06, 0.02, 0.2));
-      const y = text.position === 'Top' ? 'h*0.06'
+      const yBase = text.position === 'Top' ? 'h*0.06'
         : text.position === 'Center' ? '(h-text_h)/2' : 'h-text_h-h*0.08';
-      const color = typeof text.color === 'string'
-        ? text.color.replace('#', '0x')
-        : '0x' + text.color.map((c) => c.toString(16).padStart(2, '0')).join('').toUpperCase();
-      const fontPart = options.fontFile
-        ? `fontfile='${String(options.fontFile).replace(/:/g, '\\:')}':` : '';
+      const color = hexToFfmpegColor(
+        typeof text.color === 'string' ? text.color : '#ffffff');
+      const start = Math.max(0, text.start || 0);
+      const end = Math.max(start + 0.1, text.end || start + 3);
+      const anim = text.animation || 'None';
+      const common = `fontcolor=${color}:borderw=2:bordercolor=black@0.6:` +
+        `box=1:boxcolor=black@0.35:boxborderw=14`;
+      if (anim === 'Typewriter' && String(text.text).length > 1) {
+        const chars = [...String(text.text)];
+        const step = Math.min(0.09, (end - start) / Math.max(1, chars.length));
+        const charW = fontsize * 0.62;
+        const x0 = Math.max(0, (w - chars.length * charW) / 2);
+        chars.forEach((ch, k) => {
+          const out = `vt${j}_${k}`;
+          if (ch === ' ') return;
+          graph += `[${vLabel}]drawtext=${fontPart}text='${drawtextEscape(ch)}':` +
+            `fontsize=${fontsize}:${common}:x=${Math.round(x0 + k * charW)}:y=${yBase}:` +
+            `enable='between(t,${f3(start + k * step)},${f3(end)})'[${out}];\n`;
+          vLabel = out;
+        });
+        return;
+      }
+      let sizeExpr = String(fontsize);
+      let yExpr = yBase;
+      let alphaPart = '';
+      if (anim === 'Fade') {
+        alphaPart = `:alpha='if(lt(t,${f3(start + 0.4)}),(t-${f3(start)})/0.4,` +
+          `if(gt(t,${f3(end - 0.4)}),(${f3(end)}-t)/0.4,1))'`;
+      } else if (anim === 'Pop') {
+        sizeExpr = `'${fontsize}*(0.4+0.6*min(1,(t-${f3(start)})/0.35))'`;
+      } else if (anim === 'SlideUp') {
+        yExpr = `'(${yBase})+${Math.round(h * 0.08)}*max(0,1-(t-${f3(start)})/0.45)'`;
+      }
+      const out = `vt${j}`;
       graph += `[${vLabel}]drawtext=${fontPart}text='${drawtextEscape(text.text)}':` +
-        `fontsize=${fontsize}:fontcolor=${color}:borderw=2:bordercolor=black@0.6:` +
-        `box=1:boxcolor=black@0.35:boxborderw=14:x=(w-text_w)/2:y=${y}:` +
-        `enable='between(t,${f3(text.start)},${f3(text.end)})'[${out}];\n`;
+        `fontsize=${sizeExpr}:${common}${alphaPart}:x=(w-text_w)/2:y=${yExpr}:` +
+        `enable='between(t,${f3(start)},${f3(end)})'[${out}];\n`;
+      vLabel = out;
+    });
+
+    // Captions burned in with the project caption style. Presets add
+    // karaoke word-highlight, typewriter reveal, glow and uppercase.
+    const capStyle = Object.assign(defaultCaptionStyle(), project.captionStyle || {});
+    (project.captions || []).forEach((cap, j) => {
+      const fontsize = Math.round(h * clamp(capStyle.size || 0.055, 0.025, 0.12));
+      const y = capStyle.position === 'Top' ? 'h*0.06'
+        : capStyle.position === 'Center' ? '(h-text_h)/2' : 'h-text_h-h*0.07';
+      const boxAlpha = clamp(capStyle.boxOpacity ?? 0.55, 0, 1).toFixed(2);
+      const border = Math.round(capStyle.border ?? 2);
+      const glow = capStyle.glow
+        ? `:shadowcolor=${hexToFfmpegColor(capStyle.color)}@0.9:shadowx=0:shadowy=0` : '';
+      const base = `fontsize=${fontsize}:borderw=${border}:bordercolor=black@0.75` +
+        `:box=${boxAlpha > 0.01 ? 1 : 0}` +
+        `:boxcolor=${hexToFfmpegColor(capStyle.boxColor, '0x000000')}@${boxAlpha}:boxborderw=16${glow}`;
+      let text = String(cap.text || '');
+      if (capStyle.uppercase) text = text.toUpperCase();
+      const words = text.split(/\s+/).filter(Boolean);
+      if (capStyle.karaoke && words.length > 1) {
+        // One drawtext per word-step: full line, current word highlighted
+        // by drawing the line in base color then the active word over it
+        // at its estimated x offset.
+        const per = (cap.end - cap.start) / words.length;
+        const charW = fontsize * 0.58;
+        const lineW = text.length * charW;
+        const x0 = Math.max(8, (w - lineW) / 2);
+        let cursor = 0;
+        words.forEach((word, k) => {
+          const a = cap.start + k * per, b = cap.start + (k + 1) * per;
+          const out = `vcap${j}_${k}`;
+          graph += `[${vLabel}]drawtext=${fontPart}text='${drawtextEscape(text)}':` +
+            `${base}:fontcolor=${hexToFfmpegColor(capStyle.color)}:` +
+            `x=${Math.round(x0)}:y=${y}:enable='between(t,${f3(a)},${f3(b)})',` +
+            `drawtext=${fontPart}text='${drawtextEscape(word)}':` +
+            `${base}:fontcolor=${hexToFfmpegColor(capStyle.highlightColor)}:` +
+            `x=${Math.round(x0 + cursor * charW)}:y=${y}:` +
+            `enable='between(t,${f3(a)},${f3(b)})'[${out}];\n`;
+          vLabel = out;
+          cursor += word.length + 1;
+        });
+        return;
+      }
+      if (capStyle.typewriter && text.length > 2) {
+        const steps = Math.min(24, text.length);
+        for (let k = 1; k <= steps; k++) {
+          const chars = Math.ceil(text.length * k / steps);
+          const a = cap.start + (cap.end - cap.start) * (k - 1) / steps;
+          const b = k === steps ? cap.end
+            : cap.start + (cap.end - cap.start) * k / steps;
+          const out = `vcap${j}_${k}`;
+          graph += `[${vLabel}]drawtext=${fontPart}text='${drawtextEscape(text.slice(0, chars))}':` +
+            `${base}:fontcolor=${hexToFfmpegColor(capStyle.color)}:` +
+            `x=(w-text_w)/2:y=${y}:enable='between(t,${f3(a)},${f3(b)})'[${out}];\n`;
+          vLabel = out;
+        }
+        return;
+      }
+      const out = `vcap${j}`;
+      graph += `[${vLabel}]drawtext=${fontPart}text='${drawtextEscape(text)}':` +
+        `${base}:fontcolor=${hexToFfmpegColor(capStyle.color)}:` +
+        `x=(w-text_w)/2:y=${y}:` +
+        `enable='between(t,${f3(cap.start)},${f3(cap.end)})'[${out}];\n`;
+      vLabel = out;
+    });
+
+    // Graphic overlays: original drawn badges/bars (no emoji, no assets).
+    (project.graphics || []).forEach((g, j) => {
+      const out = `vgfx${j}`;
+      const gs = Math.max(0, g.start || 0);
+      const ge = Math.max(gs + 0.1, g.end || gs + 3);
+      const en = `enable='between(t,${f3(gs)},${f3(ge)})'`;
+      const label = drawtextEscape(g.text || '');
+      let chain;
+      if (g.kind === 'subscribe') {
+        chain = `drawbox=x=iw*0.36:y=ih*0.84:w=iw*0.28:h=ih*0.075:color=0xE62117@0.95:t=fill:${en},` +
+          `drawtext=${fontPart}text='${label || 'SUBSCRIBE'}':fontsize=${Math.round(h * 0.038)}:fontcolor=white:x=(w-text_w)/2:y=h*0.84+(h*0.075-text_h)/2:${en}`;
+      } else if (g.kind === 'lowerThird') {
+        chain = `drawbox=x=iw*0.05:y=ih*0.78:w=iw*0.52:h=ih*0.11:color=black@0.62:t=fill:${en},` +
+          `drawbox=x=iw*0.05:y=ih*0.78:w=iw*0.012:h=ih*0.11:color=0xFF8C42@1:t=fill:${en},` +
+          `drawtext=${fontPart}text='${label}':fontsize=${Math.round(h * 0.045)}:fontcolor=white:x=w*0.085:y=h*0.78+(h*0.11-text_h)/2:${en}`;
+      } else if (g.kind === 'circle') {
+        chain = `drawbox=x=iw*0.38:y=ih*0.30:w=iw*0.24:h=ih*0.34:color=0xFFB020@0.95:t=${Math.max(3, Math.round(h * 0.008))}:${en}`;
+      } else { // arrow
+        chain = `drawtext=${fontPart}text='---->':fontsize=${Math.round(h * 0.09)}:fontcolor=0xFFB020:borderw=2:bordercolor=black@0.6:x=w*0.62:y=h*0.72:${en}` +
+          (label ? `,drawtext=${fontPart}text='${label}':fontsize=${Math.round(h * 0.04)}:fontcolor=white:x=w*0.62:y=h*0.83:${en}` : '');
+      }
+      graph += `[${vLabel}]${chain}[${out}];\n`;
       vLabel = out;
     });
 
@@ -284,16 +616,27 @@
       graph += `[${musicInput}:a]atrim=0:${f3(total)},asetpts=PTS-STARTPTS,` +
         `volume=${(project.musicVolume ?? 0.5).toFixed(3)}${fadePart},aresample=48000,` +
         `aformat=sample_fmts=fltp:channel_layouts=stereo[mus];\n` +
-        `[acat][mus]amix=inputs=2:duration=first:dropout_transition=0,volume=1.0[aout];\n`;
+        (project.musicDucking
+          ? `[acat]asplit=2[acatmain][acatside];\n` +
+            `[mus][acatside]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=350[musduck];\n` +
+            `[acatmain][musduck]amix=inputs=2:duration=first:dropout_transition=0,volume=1.0[aout];\n`
+          : `[acat][mus]amix=inputs=2:duration=first:dropout_transition=0,volume=1.0[aout];\n`);
       aLabel = 'aout';
     }
 
-    args.push('-filter_complex', graph,
-      '-map', `[${vLabel}]`, '-map', `[${aLabel}]`,
-      '-c:v', 'libx264', '-preset', 'medium', '-crf', '20',
-      '-pix_fmt', 'yuv420p', '-r', '30',
-      '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart',
-      outputPath);
+    if (options.format === 'gif') {
+      graph += `[${aLabel}]anullsink;\n[${vLabel}]fps=12,scale='min(640,iw)':-2:flags=lanczos,split[gs0][gs1];\n` +
+        `[gs0]palettegen=max_colors=128[gpal];\n[gs1][gpal]paletteuse=dither=bayer[gifout];\n`;
+      args.push('-filter_complex', graph, '-map', '[gifout]',
+        '-loop', '0', outputPath);
+    } else {
+      args.push('-filter_complex', graph,
+        '-map', `[${vLabel}]`, '-map', `[${aLabel}]`,
+        '-c:v', 'libx264', '-preset', 'medium', '-crf', '20',
+        '-pix_fmt', 'yuv420p', '-r', '30',
+        '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart',
+        outputPath);
+    }
     return { args, graph, total };
   }
 
@@ -305,10 +648,13 @@
   }
 
   const api = {
-    FILTER_PRESETS, XFADE_NAMES, clamp, defaultEffects, newClip, newProject,
+    FILTER_PRESETS, GRADE_FILTERS, XFADE_NAMES, TRANSITION_NAMES,
+    TEXT_ANIMATIONS, EFFECT_NAMES, clamp, defaultEffects,
+    defaultCaptionStyle, newClip, newProject,
     mediaById, clipDuration, effectiveTransition, totalDuration, clipStarts,
     locate, splitAt, aspectSize, combinedEq, effectFilters, audioFadeFilters,
     atempoChain, drawtextEscape, buildExport, fmtTime,
+    parseSrt, captionsToSrt, srtTimeToSecs, secsToSrtTime, hexToFfmpegColor,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.CatcapModel = api;
