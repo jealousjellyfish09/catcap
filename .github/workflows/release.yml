@@ -15,7 +15,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Download Electron + FFmpeg (pinned, verified in script)
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+          }
+          $nsis = "C:\Program Files (x86)\NSIS"
+          if (Test-Path $nsis) { echo $nsis >> $env:GITHUB_PATH }
+      - name: Download Electron (pinned)
         shell: bash
         env:
           DOWNLOADS: ${{ runner.temp }}/downloads
@@ -23,15 +31,46 @@ jobs:
           mkdir -p "$DOWNLOADS"
           curl -fL "https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip" \
             -o "$DOWNLOADS/electron-v45.8.2-win32-x64.zip"
-      - name: Package Catcap (bundles FFmpeg)
+      - name: Build installer + portable zip (bundles FFmpeg + whisper.cpp)
         shell: bash
         env:
           DOWNLOADS: ${{ runner.temp }}/downloads
-          OUT: ${{ github.workspace }}/Catcap-Electron-Windows.zip
+          OUT_DIR: ${{ github.workspace }}
           SKIP_ICON_EXE: "1"
-        run: bash scripts/package-windows.sh
+        run: bash scripts/build-installer.sh
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: Catcap-Electron-Windows.zip
+          files: |
+            Catcap-Setup-*.exe
+            Catcap-Electron-Windows.zip
+          generate_release_notes: true
+
+  build-mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build whisper-cli from pinned official source (b5907)
+        run: |
+          curl -fL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/b5907.tar.gz -o /tmp/whisper.tar.gz
+          tar -xzf /tmp/whisper.tar.gz -C /tmp
+          cmake -S /tmp/whisper.cpp-b5907 -B /tmp/whisper-build \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+            -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON \
+            -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON
+          cmake --build /tmp/whisper-build -j --config Release --target whisper-cli
+          ls -lh /tmp/whisper-build/bin/
+      - name: Package Catcap.app (arm64, bundled FFmpeg + whisper)
+        env:
+          DOWNLOADS: ${{ runner.temp }}/downloads
+          OUT: ${{ github.workspace }}/Catcap-Mac-0.5.0.zip
+          WHISPER_DIR: /tmp/whisper-build/bin
+        run: bash scripts/package-mac.sh
+      - name: Publish GitHub Release (Mac)
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Catcap-Mac-*.zip
           generate_release_notes: true
