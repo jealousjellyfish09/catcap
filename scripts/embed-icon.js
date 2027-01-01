@@ -8,7 +8,8 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 (async () => {
   const spec = process.env.RESEDIT_PATH || 'resedit';
-  const mod = await import(spec.startsWith('/') || spec.includes(':\\')
+  const isPath = spec.startsWith('/') || /^[A-Za-z]:[\\/]/.test(spec) || spec.startsWith('.');
+  const mod = await import(isPath
     ? pathToFileURL(path.join(spec, 'dist', 'index.js')).href : spec);
   const { NtExecutable, NtExecutableResource, Resource, Data } = mod;
   const exe = NtExecutable.from(fs.readFileSync(process.argv[2]));
