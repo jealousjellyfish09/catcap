@@ -69,8 +69,10 @@ function settingsFile() {
   catch (_) { return path.join(exeDir, 'catcap-settings.json'); }
 }
 function loadSettings() {
-  try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); }
-  catch (_) { return {}; }
+  try {
+    const v = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
+    return v && typeof v === 'object' ? v : {};
+  } catch (_) { return {}; }
 }
 function saveSettings(patch) {
   const next = Object.assign(loadSettings(), patch);
@@ -101,7 +103,9 @@ const screenshotPath = process.env.CATCAP_SCREENSHOT || null;
 function createWindow() {
   log('Creating main window');
   mainWindow = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 980, minHeight: 640,
+    width: parseInt(process.env.CATCAP_WIN_W || '1440', 10),
+    height: parseInt(process.env.CATCAP_WIN_H || '900', 10),
+    minWidth: 980, minHeight: 560,
     title: 'Catcap',
     backgroundColor: '#101114',
     icon: path.join(__dirname, 'assets', 'icon.png'),
@@ -121,8 +125,26 @@ function createWindow() {
     if (screenshotPath) {
       setTimeout(async () => {
         try {
-          await mainWindow.webContents.executeJavaScript(
-            'window.__catcapDemo && window.__catcapDemo()');
+          if (process.env.CATCAP_DEMO_PORTRAIT) {
+            await mainWindow.webContents.executeJavaScript(
+              'window.__catcapDemoPortrait && window.__catcapDemoPortrait(' +
+              JSON.stringify(process.env.CATCAP_DEMO_PORTRAIT) + ')');
+            await new Promise((r) => setTimeout(r, 1200));
+          } else {
+            await mainWindow.webContents.executeJavaScript(
+              'window.__catcapDemo && window.__catcapDemo()');
+          }
+          if (process.env.CATCAP_SCREENSHOT_FX_TOGGLE) {
+            await mainWindow.webContents.executeJavaScript(
+              "['fx-sepia','fx-invert','fx-pixelate','fx-glitch'].forEach(id=>{const e=document.getElementById(id); if(e&&!e.checked) e.click();});" +
+              "document.querySelector('.inspector-panel').scrollTop=600; window.scrollTo(0,9999); document.body.scrollTop=9999;");
+            await new Promise((r) => setTimeout(r, 700));
+          }
+          if (process.env.CATCAP_SCREENSHOT_TRACKS) {
+            await mainWindow.webContents.executeJavaScript(
+              "window.__catcapDemoTracks && window.__catcapDemoTracks()");
+            await new Promise((r) => setTimeout(r, 600));
+          }
           if (process.env.CATCAP_SCREENSHOT_EFFECTS) {
             await mainWindow.webContents.executeJavaScript(
               "window.__catcapDemoEffects && window.__catcapDemoEffects()");
@@ -158,6 +180,28 @@ function createWindow() {
               "document.getElementById('btn-mcp').click()");
             await new Promise((r) => setTimeout(r, 700));
           }
+          if (process.env.CATCAP_SCREENSHOT_WHATSNEW) {
+            await mainWindow.webContents.executeJavaScript(
+              "window.__catcapShowWhatsNew && window.__catcapShowWhatsNew()");
+            await new Promise((r) => setTimeout(r, 600));
+          }
+          if (process.env.CATCAP_SCREENSHOT_TEXT) {
+            await mainWindow.webContents.executeJavaScript(
+              "document.getElementById('whatsnew-modal').classList.add('hidden');" +
+              "document.getElementById('btn-add-text').click();" +
+              "const tc=document.getElementById('text-content');" +
+              "tc.value='Drag me anywhere!'; tc.dispatchEvent(new Event('input',{bubbles:true}));" +
+              "const tp=document.getElementById('text-position');tp.value='Center';tp.dispatchEvent(new Event('input',{bubbles:true}));");
+            await new Promise((r) => setTimeout(r, 600));
+          }
+          if (process.env.CATCAP_SCREENSHOT_FREEDOM) {
+            await mainWindow.webContents.executeJavaScript(
+              "window.__catcapDemoTracks && window.__catcapDemoTracks();" +
+              "document.getElementById('whatsnew-modal').classList.add('hidden');" +
+              "document.getElementById('btn-guides').click();" +
+              "const mi=document.querySelector('.media-item'); if(mi) mi.click();");
+            await new Promise((r) => setTimeout(r, 700));
+          }
           await new Promise((r) => setTimeout(r, 900));
           const image = await mainWindow.webContents.capturePage();
           fs.writeFileSync(screenshotPath, image.toPNG());
@@ -174,6 +218,10 @@ function createWindow() {
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
+if (process.platform === 'win32') {
+  // Taskbar grouping/icon identity on Windows (matches installer).
+  try { app.setAppUserModelId('io.github.jealousjellyfish09.catcap'); } catch (_) {}
+}
 app.whenReady().then(() => {
   log(`App ready. exeDir=${exeDir} tools=${JSON.stringify(ffmpegSetup.toolsStatus(toolDirs()))}`);
   createWindow();
@@ -219,6 +267,7 @@ async function probeFiles(paths) {
       const item = await exporter.probe(ffprobe, p);
       item.url = pathToFileURL(p).href;
       item.thumbnail = await exporter.thumbnail(ffmpeg, p, item.kind);
+      try { const st = fs.statSync(p); item.mtime = st.mtimeMs; item.sizeBytes = st.size; } catch (_) {}
       items.push(item);
     } catch (e) { errors.push(e.message); }
   }
@@ -235,11 +284,41 @@ ipcMain.handle('media:import-dialog', async () => {
 });
 
 ipcMain.handle('media:import-paths', (_e, paths) => probeFiles(paths || []));
+ipcMain.handle('media:exists', (_e, paths) =>
+  (paths || []).map((p) => { try { return fs.existsSync(p); } catch (_) { return false; } }));
+ipcMain.handle('media:import-folder', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Import folder', properties: ['openDirectory'],
+  });
+  if (result.canceled || !result.filePaths.length) return { items: [], errors: [] };
+  const exts = new Set(MEDIA_FILTERS[0].extensions);
+  const found = [];
+  const walk = (dir, depth) => {
+    if (depth > 6 || found.length >= 300) return;
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+    for (const e of entries) {
+      if (e.name.startsWith('.')) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) walk(full, depth + 1);
+      else if (exts.has(path.extname(e.name).slice(1).toLowerCase())) found.push(full);
+    }
+  };
+  walk(result.filePaths[0], 0);
+  return probeFiles(found.sort());
+});
+ipcMain.handle('media:relink', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Relink media file', properties: ['openFile'], filters: MEDIA_FILTERS,
+  });
+  if (result.canceled || !result.filePaths.length) return { items: [], errors: [] };
+  return probeFiles(result.filePaths);
+});
 
 ipcMain.handle('project:save', async (_e, project) => {
   const result = await dialog.showSaveDialog(mainWindow, {
     title: 'Save Catcap project',
-    defaultPath: `${(project && project.name) || 'Untitled'}.catcap.json`,
+    defaultPath: `${String((project && project.name) || 'Untitled').replace(/[\\/:*?"<>|]/g, '_')}.catcap.json`,
     filters: [{ name: 'Catcap project', extensions: ['json'] }],
   });
   if (result.canceled || !result.filePath) return { saved: false };
@@ -256,6 +335,10 @@ ipcMain.handle('project:open', async () => {
   if (result.canceled || !result.filePaths.length) return { opened: false };
   const raw = fs.readFileSync(result.filePaths[0], 'utf8');
   const project = JSON.parse(raw);
+  if (!project || typeof project !== 'object' || !Array.isArray(project.media) ||
+      !Array.isArray(project.clips)) {
+    throw new Error('That file is not a Catcap project.');
+  }
   // Refresh file URLs for preview playback.
   (project.media || []).forEach((m) => { if (m.path) m.url = pathToFileURL(m.path).href; });
   log(`Project opened from ${result.filePaths[0]}`);
@@ -263,11 +346,13 @@ ipcMain.handle('project:open', async () => {
 });
 
 let activeExport = null;
+function guardExport() { if (activeExport) throw new Error('An export is already running. Wait for it or cancel it first.'); }
 ipcMain.handle('export:start', async (event, project, format) => {
+  guardExport();
   const { ffmpeg } = requireTools();
   const result = await dialog.showSaveDialog(mainWindow, {
     title: format === 'gif' ? 'Export GIF' : 'Export MP4',
-    defaultPath: `${(project && project.name) || 'Catcap'}.${format === 'gif' ? 'gif' : 'mp4'}`,
+    defaultPath: `${String((project && project.name) || 'Catcap').replace(/[\\/:*?"<>|]/g, '_')}.${format === 'gif' ? 'gif' : 'mp4'}`,
     filters: [format === 'gif'
       ? { name: 'GIF image', extensions: ['gif'] }
       : { name: 'MP4 video', extensions: ['mp4'] }],
@@ -286,6 +371,7 @@ ipcMain.handle('export:start', async (event, project, format) => {
 
 
 ipcMain.handle('export:batch', async (event, project) => {
+  guardExport();
   const { ffmpeg } = requireTools();
   const result = await dialog.showOpenDialog(mainWindow, {
     title: 'Choose a folder for batch export',
@@ -293,8 +379,9 @@ ipcMain.handle('export:batch', async (event, project) => {
   });
   if (result.canceled || !result.filePaths.length) return { exported: false };
   const dir = result.filePaths[0];
-  const base = (project && project.name) || 'Catcap';
+  const base = String((project && project.name) || 'Catcap').replace(/[\\/:*?"<>|]/g, '_');
   const outputs = [];
+  try {
   for (const [key, preset] of Object.entries(features.EXPORT_PRESETS)) {
     const copy = JSON.parse(JSON.stringify(project));
     copy.aspect = preset.aspect; copy.exportLongSide = preset.longSide;
@@ -306,10 +393,11 @@ ipcMain.handle('export:batch', async (event, project) => {
     await activeExport.promise;
     outputs.push(out);
   }
-  activeExport = null;
+  } finally { activeExport = null; }
   return { exported: true, outputs };
 });
 ipcMain.handle('export:shorts', async (event, project) => {
+  guardExport();
   const { ffmpeg } = requireTools();
   const total = model.totalDuration(project);
   const ranges = features.planShorts(total, project.captions || [], 45);
@@ -320,8 +408,9 @@ ipcMain.handle('export:shorts', async (event, project) => {
   });
   if (result.canceled || !result.filePaths.length) return { exported: false };
   const dir = result.filePaths[0];
-  const base = (project && project.name) || 'Catcap';
+  const base = String((project && project.name) || 'Catcap').replace(/[\\/:*?"<>|]/g, '_');
   const outputs = [];
+  try {
   for (let i = 0; i < ranges.length; i++) {
     const short = features.extractRange(project, ranges[i], model);
     short.exportLongSide = 1920;
@@ -333,7 +422,7 @@ ipcMain.handle('export:shorts', async (event, project) => {
     await activeExport.promise;
     outputs.push(out);
   }
-  activeExport = null;
+  } finally { activeExport = null; }
   return { exported: true, outputs, ranges };
 });
 ipcMain.handle('export:cancel', () => {
@@ -369,6 +458,15 @@ ipcMain.handle('settings:set', (_e, patch) => {
   const allowed = {};
   if (patch && typeof patch.updateRepo === 'string') {
     allowed.updateRepo = patch.updateRepo.trim();
+  }
+  if (patch && typeof patch.lastSeenVersion === 'string') {
+    allowed.lastSeenVersion = patch.lastSeenVersion.trim().slice(0, 32);
+  }
+  if (patch && typeof patch.whatsNewDisabled === 'boolean') {
+    allowed.whatsNewDisabled = patch.whatsNewDisabled;
+  }
+  if (patch && patch.layout && typeof patch.layout === 'object') {
+    allowed.layout = patch.layout;
   }
   let error = null;
   if (patch && typeof patch.donateUrl === 'string') {
@@ -499,6 +597,9 @@ ipcMain.handle('captions:status', () => {
 // Auto-captions: transcribe each timeline clip's source, map cue times
 // through trim/speed onto the timeline, return editable cues.
 ipcMain.handle('captions:auto', async (_e, project, language) => {
+  if (language && !/^[a-z]{2,3}$/.test(language) && language !== 'auto') {
+    throw new Error('Unknown caption language.');
+  }
   const { ffmpeg } = requireTools();
   const w = captionsEngine.whisperPaths(whisperDirs());
   if (!w.ready) throw new Error('Auto-captions engine is not bundled in this build.');
@@ -509,17 +610,20 @@ ipcMain.handle('captions:auto', async (_e, project, language) => {
     const media = model.mediaById(project, clip.mediaId);
     if (!media || media.kind !== 'video' || !media.hasAudio) continue;
     log(`Auto-captions: transcribing ${media.name}`);
-    const src = await captionsEngine.transcribeFile({
-      ffmpeg, whisperCli: w.cli, modelFile: w.modelFile,
-      mediaPath: media.path, language: language || 'auto',
-    });
+    let src;
+    try {
+      src = await captionsEngine.transcribeFile({
+        ffmpeg, whisperCli: w.cli, modelFile: w.modelFile,
+        mediaPath: media.path, language: language || 'auto',
+      });
+    } catch (e) { log(`Auto-captions skipped ${media.name}: ${e.message}`); continue; }
     src.forEach((cue) => {
       const a = Math.max(cue.start, clip.trimStart);
       const b = Math.min(cue.end, clip.trimEnd);
       if (b <= a) return;
       cues.push({
-        start: starts[i] + (a - clip.trimStart) / clip.speed,
-        end: starts[i] + (b - clip.trimStart) / clip.speed,
+        start: starts[i] + (a - clip.trimStart) / (clip.speed || 1),
+        end: starts[i] + (b - clip.trimStart) / (clip.speed || 1),
         text: cue.text,
       });
     });
@@ -534,7 +638,9 @@ ipcMain.handle('captions:import-srt', async () => {
     filters: [{ name: 'Subtitles', extensions: ['srt'] }],
   });
   if (result.canceled || !result.filePaths.length) return { cues: null };
-  const raw = fs.readFileSync(result.filePaths[0], 'utf8');
+  const buf = fs.readFileSync(result.filePaths[0]);
+  const raw = (buf[0] === 0xff && buf[1] === 0xfe)
+    ? buf.toString('utf16le') : buf.toString('utf8').replace(/^\uFEFF/, '');
   return { cues: model.parseSrt(raw) };
 });
 ipcMain.handle('captions:export-srt', async (_e, captions) => {
@@ -556,7 +662,10 @@ function runFfmpegCapture(args) {
     child.stdout.on('data', (d) => chunks.push(d));
     child.stderr.on('data', (d) => { stderr += d; });
     child.on('error', reject);
-    child.on('close', () => resolve({ stderr, stdout: Buffer.concat(chunks) }));
+    child.on('close', (code) => {
+      if (code !== 0) return reject(new Error('FFmpeg failed: ' + stderr.slice(-300)));
+      resolve({ stderr, stdout: Buffer.concat(chunks) });
+    });
   });
 }
 ipcMain.handle('silence:detect', async (_e, mediaPath, thresholdDb, minDuration) => {
@@ -564,7 +673,12 @@ ipcMain.handle('silence:detect', async (_e, mediaPath, thresholdDb, minDuration)
   const dur = Math.min(5, Math.max(0.1, Number(minDuration) || 0.5));
   const { stderr } = await runFfmpegCapture(['-v', 'info', '-i', mediaPath,
     '-af', `silencedetect=noise=${db}dB:d=${dur}`, '-f', 'null', '-']);
-  return { silences: features.parseSilencedetect(stderr) };
+  let duration = null;
+  try {
+    const { ffprobe } = requireTools();
+    duration = (await exporter.probe(ffprobe, mediaPath)).duration;
+  } catch (_) {}
+  return { silences: features.parseSilencedetect(stderr, duration) };
 });
 ipcMain.handle('beats:detect', async (_e, mediaPath) => {
   const { stdout } = await runFfmpegCapture(['-v', 'error', '-i', mediaPath,

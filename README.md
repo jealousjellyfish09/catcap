@@ -12,7 +12,7 @@ Plus MCP: let Claude, Cursor, VS Code, Windsurf or any AI edit for you.</p>
 
 ## Download
 
-Download **`Catcap-Setup-0.5.0.exe`** from
+Download **`Catcap-Setup-0.6.0.exe`** from
 [Releases](https://github.com/jealousjellyfish09/catcap/releases) and
 install it like any Windows app (Start Menu + Desktop shortcut,
 uninstaller included, per-user install — no admin needed). A portable
@@ -21,7 +21,7 @@ whisper.cpp auto-captions engine are bundled**, so Catcap works offline
 from the first launch. The installer is unsigned, so Windows SmartScreen
 may warn once (*More info → Run anyway*).
 
-**Mac (Apple Silicon):** download `Catcap-Mac-0.5.0.zip` from Releases,
+**Mac (Apple Silicon):** download `Catcap-Mac-0.6.0.zip` from Releases,
 drag `Catcap.app` to Applications, then right-click → Open on first
 launch (unsigned, donation-funded — see README-MAC.txt in the zip).
 FFmpeg and the captions model are bundled; Intel Macs not yet.
@@ -45,6 +45,26 @@ optional Patreon donations keep it alive. Full honest comparison in
 | Watermark / 4K | Never / free | Pro assets / Pro | No / paid | Free tier / paid | No / included |
 | Account + upload | None | Yes | Yes | Yes | Yes |
 | AI editing via MCP | **Any client** | No | No | No | No |
+
+## What's new in 0.6.0
+
+- **Multi-track timeline freedom** — + Video track (V2, V3…) and
+  + Audio track (A2, A3…) buttons, drag media onto any track, drag
+  blocks freely with gaps, drag between tracks, hide/mute/lock per
+  track. V1 stays the magnetic storyline. Export composites all
+  layers and mixes all audio; preview shows the top overlay layer.
+- **Logo C** (cat profile, pink backwards cap, play-button eye) is the
+  official icon everywhere.
+- **QA fixes** — captions/text with apostrophes or % no longer break
+  export, animated GIFs import and export, zero-trim clips error
+  cleanly instead of corrupt files, overlays can't stretch the
+  timeline, NaN/old-project values sanitized, strict SRT parsing.
+
+## What's new in 0.5.1
+
+- **Layout fix**: preview stage now sizes from its container, so it stays
+  visible and centered in short or scaled windows; timeline pinned to
+  the bottom; first frame shows on import.
 
 ## What's new in 0.5.0
 
