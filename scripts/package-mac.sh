@@ -82,8 +82,7 @@ cp -r "$ROOT/src" "$ROOT/renderer" "$ROOT/assets" "$ROOT/mcp" \
 rm -f "$APP/Contents/Resources/app/assets/icon.ico"
 
 # Icon (.icns from the pink-cap logo) + Info.plist rewrite
-python3 "$ROOT/scripts/make-icns.py" "$ROOT/assets/icon-1024.png" \
-  "$APP/Contents/Resources/catcap.icns"
+cp "$ROOT/assets/catcap.icns" "$APP/Contents/Resources/catcap.icns"
 python3 - "$APP" "$VERSION" <<'PY'
 import plistlib, sys, os
 app, version = sys.argv[1], sys.argv[2]

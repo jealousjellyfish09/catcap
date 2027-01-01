@@ -15,6 +15,29 @@ FFMPEG_SHA256="b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
 FFMPEG_URL="https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip"
 OUT="${OUT:-$HOME/workspace/capcut-clone/Catcap-Electron-Windows.zip}"
 STAGE="$(dirname "$OUT")/.catcap-electron-pkg"
+# unzip via python3 (Git Bash on windows-latest has no unzip)
+xzip() { python3 - "$@" <<'PYEOF'
+import sys, zipfile, fnmatch, os
+args=sys.argv[1:]; dest='.'; patterns=[]
+i=0
+while i < len(args):
+    a=args[i]
+    if a=='-d': dest=args[i+1]; i+=2
+    elif a in ('-q','-o','-j'): i+=1
+    else: patterns.append(a); i+=1
+zpath=patterns[0]; pats=patterns[1:]
+os.makedirs(dest, exist_ok=True)
+with zipfile.ZipFile(zpath) as z:
+    for n in z.namelist():
+        if pats and not any(fnmatch.fnmatch(n,p) for p in pats): continue
+        if '-j' in args:
+            out=os.path.join(dest, os.path.basename(n))
+            if n.endswith('/'): continue
+            open(out,'wb').write(z.read(n))
+        else:
+            z.extract(n, dest)
+PYEOF
+}
 rm -rf "$STAGE"; mkdir -p "$STAGE/Catcap" "$DOWNLOADS"
 
 # --- FFmpeg: verify pinned archive, download if missing ---
@@ -24,7 +47,7 @@ if [ ! -f "$FFMPEG_ZIP" ]; then
 fi
 echo "$FFMPEG_SHA256  $FFMPEG_ZIP" | sha256sum -c -
 
-unzip -q "$ZIP_IN" -d "$STAGE/Catcap"
+xzip "$ZIP_IN" -d "$STAGE/Catcap"
 cd "$STAGE/Catcap"
 mv electron.exe Catcap.exe
 # Orange cat logo embedded into the exe (resedit from assets/icon.ico).
@@ -37,7 +60,7 @@ rm -f resources/default_app.asar
 mkdir -p resources/app resources/ffmpeg resources/whisper
 
 # --- Bundled FFmpeg (v3: works offline, no setup screen) ---
-unzip -q -o "$FFMPEG_ZIP" \
+xzip -o "$FFMPEG_ZIP" \
   'ffmpeg-9.1-essentials_build/bin/ffmpeg.exe' \
   'ffmpeg-9.1-essentials_build/bin/ffprobe.exe' -d "$STAGE/ffmpeg-extract"
 cp "$STAGE/ffmpeg-extract/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe" \
@@ -56,7 +79,7 @@ MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q
 [ -f "$MODEL_BIN" ] || curl -fL "$MODEL_URL" -o "$MODEL_BIN"
 echo "$WHISPER_SHA256  $WHISPER_ZIP" | sha256sum -c -
 echo "$MODEL_SHA256  $MODEL_BIN" | sha256sum -c -
-unzip -q -o -j "$WHISPER_ZIP" \
+xzip -o -j "$WHISPER_ZIP" \
   'Release/whisper-cli.exe' 'Release/whisper.dll' 'Release/ggml.dll' \
   'Release/ggml-base.dll' 'Release/ggml-cpu-*.dll' -d resources/whisper/
 cp "$MODEL_BIN" resources/whisper/
@@ -89,5 +112,5 @@ PY
 if [ -n "${KEEP_STAGE:-}" ]; then echo "Stage kept at $STAGE/Catcap"; else rm -rf "$STAGE"; fi
 ls -lh "$OUT"
 sha256sum "$OUT"
-unzip -t "$OUT" | tail -2
-unzip -l "$OUT" | grep -E "ffmpeg.exe|ffprobe.exe|whisper-cli.exe|ggml-tiny|mcp/server|Catcap.exe"
+python3 -m zipfile -t "$OUT" && echo "zip OK"
+python3 -m zipfile -l "$OUT" | grep -E "ffmpeg.exe|ffprobe.exe|whisper-cli.exe|ggml-tiny|mcp/server|Catcap.exe"
