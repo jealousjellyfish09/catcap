@@ -69,6 +69,7 @@
       <select id="sel-quality" class="select" title="Export resolution">
         <option value="720">720p</option>
         <option value="1080" selected>1080p</option>
+        <option value="1920">Full HD 1080p</option>
         <option value="2160">2160p (4K)</option>
       </select>
     </div>
@@ -123,6 +124,33 @@
     </div>
   </div>
 
+
+  <!-- What's new / Recommended (original Catcap design) -->
+  <div id="whatsnew-modal" class="modal-backdrop hidden">
+    <div class="modal-card whatsnew-card" role="dialog" aria-label="What's new in Catcap">
+      <button id="btn-whatsnew-close" class="whatsnew-x" title="Close" aria-label="Close">×</button>
+      <div class="whatsnew-head">
+        <img src="../assets/lockup.png" alt="Catcap by Onik" class="whatsnew-lockup">
+        <span id="whatsnew-version" class="whatsnew-version"></span>
+      </div>
+      <div class="whatsnew-body">
+        <nav class="whatsnew-list" aria-label="Recommended features">
+          <h3>Recommended</h3>
+          <div id="whatsnew-items"></div>
+        </nav>
+        <section class="whatsnew-detail">
+          <div class="whatsnew-shot"><img src="../assets/whatsnew.png" alt="Catcap editor preview"></div>
+          <h3 id="whatsnew-title"></h3>
+          <p id="whatsnew-desc" class="muted"></p>
+          <div class="whatsnew-actions">
+            <button id="btn-whatsnew-try" class="btn btn-export">Try now</button>
+            <label class="whatsnew-never"><input type="checkbox" id="whatsnew-never"> Don't show again</label>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
   <!-- Keyboard shortcuts help -->
   <div id="help-modal" class="modal-backdrop hidden">
     <div class="modal-card help-card" role="dialog" aria-label="Keyboard shortcuts">
@@ -142,7 +170,11 @@
       </table>
       <p class="muted small">Tip: drag clips on the timeline to reorder them,
          drag a clip's edges to trim, double-click media to add it.</p>
-      <button id="btn-help-close" class="btn btn-primary">Done</button>
+      <div class="modal-actions">
+        <button id="btn-help-whatsnew" class="btn btn-ghost">What's new</button>
+        <button id="btn-reset-layout" class="btn btn-ghost">Reset layout</button>
+        <button id="btn-help-close" class="btn btn-primary">Done</button>
+      </div>
     </div>
   </div>
 
@@ -355,7 +387,28 @@
         <h2>Media</h2>
         <span id="media-count" class="count-badge hidden">0</span>
       </div>
+      <div class="media-tools">
+        <input id="media-search" class="text-input" type="text" placeholder="Search media, tags…" spellcheck="false">
+        <div class="media-tools-row">
+          <select id="media-sort" class="select" title="Sort media">
+            <option value="added">Added</option><option value="name">Name</option>
+            <option value="duration">Duration</option><option value="type">Type</option>
+            <option value="date">Date</option><option value="tag">Tag / folder</option>
+          </select>
+          <button id="btn-media-view" class="btn btn-subtle btn-small" title="Grid / list view">Grid</button>
+          <button id="btn-import-folder" class="btn btn-subtle btn-small" title="Import a whole folder">Folder</button>
+        </div>
+        <div class="media-tools-row">
+          <button id="btn-media-addall" class="btn btn-subtle btn-small">Add selected</button>
+          <button id="btn-media-delete" class="btn btn-subtle btn-small btn-danger">Delete</button>
+          <span id="media-sel-count" class="muted small"></span></div>
+        <div class="media-tools-row">
+          <label class="muted small" for="media-thumb-size">Card size</label>
+          <input id="media-thumb-size" type="range" min="44" max="140" step="4" value="72">
+        </div>
+      </div>
       <div id="media-bin" class="media-bin"></div>
+      <div id="media-info" class="media-info hidden"></div>
       <section class="music-box">
         <div class="panel-header">
           <h2>Music</h2>
@@ -409,6 +462,8 @@
         <div id="stage" class="stage aspect-wide">
           <video id="preview-video" playsinline></video>
           <img id="preview-image" alt="" class="hidden">
+          <video id="preview-overlay" playsinline muted class="hidden"></video>
+          <img id="preview-overlay-img" alt="" class="hidden">
           <div id="preview-placeholder">
             <img src="../assets/icon.png" alt="">
             <p class="placeholder-title">Your video preview</p>
@@ -417,6 +472,14 @@
           <div id="preview-vignette" class="hidden"></div>
           <div id="preview-texts"></div>
           <div id="preview-caption" class="hidden"></div>
+          <div id="safe-guides" class="hidden" aria-hidden="true">
+            <div class="guide guide-action"></div>
+            <div class="guide guide-title"></div>
+            <div class="guide guide-ui-top"></div>
+            <div class="guide guide-ui-bottom"></div>
+            <div class="guide guide-ui-right"></div>
+          </div>
+          <div id="overlay-handle" class="hidden" title="Drag to resize overlay"></div>
         </div>
       </div>
       <div class="transport">
@@ -432,7 +495,11 @@
         </div>
         <div class="viewer-zoom" role="group" aria-label="Viewer zoom">
           <button id="btn-zoom-fit" class="btn btn-subtle active" title="Fit viewer">Fit</button>
-          <button id="btn-zoom-100" class="btn btn-subtle" title="Zoom viewer to 100%">100%</button>
+          <button class="btn btn-subtle" data-zoom="0.5" title="Zoom 50%">50%</button>
+          <button id="btn-zoom-100" class="btn btn-subtle" data-zoom="1" title="Zoom 100%">100%</button>
+          <button class="btn btn-subtle" data-zoom="2" title="Zoom 200% (drag to pan)">200%</button>
+          <button id="btn-guides" class="btn btn-subtle" title="Safe-area guides">Guides</button>
+          <button id="btn-fullscreen" class="btn btn-subtle" title="Fullscreen preview (F)">Full</button>
         </div>
         <div class="spacer"></div>
         <button id="btn-add-text" class="btn btn-ghost" title="Add a text overlay at the playhead">
@@ -647,6 +714,32 @@
             <option value="CircleClose">Circle close</option>
             <option value="Radial">Radial</option>
             <option value="Diagonal">Diagonal</option>
+            <option value="BlurDissolve">Blur dissolve</option>
+            <option value="DreamyGlow">Dreamy glow</option>
+            <option value="FilmBurn">Film burn</option>
+            <option value="SplitScreen">Split screen</option>
+            <option value="Kaleidoscope">Kaleidoscope</option>
+            <option value="SlideDiagonal">Slide diagonal</option>
+            <option value="WipeCircle">Circle wipe</option>
+            <option value="PixelBlocks">Pixel blocks</option>
+            <option value="WhipUp">Whip up</option>
+            <option value="WhipDown">Whip down</option>
+            <option value="RevealLeft">Reveal left</option>
+            <option value="RevealRight">Reveal right</option>
+            <option value="CoverUp">Cover up</option>
+            <option value="CoverDown">Cover down</option>
+            <option value="SliceH">Slice horizontal</option>
+            <option value="SliceV">Slice vertical</option>
+            <option value="Squeeze">Squeeze</option>
+            <option value="WipeUp">Wipe up</option>
+            <option value="WipeDown">Wipe down</option>
+            <option value="CornerWipe">Corner wipe</option>
+            <option value="DoorOpen">Door open</option>
+            <option value="CurtainClose">Curtain close</option>
+            <option value="WindLeft">Wind left</option>
+            <option value="WindRight">Wind right</option>
+            <option value="FastFade">Fast fade</option>
+            <option value="SlowFade">Slow fade</option>
           </select>
           <div class="row">
             <label for="prop-transition-dur">Duration</label>
@@ -678,7 +771,7 @@
           <div class="row">
             <label for="text-position">Position</label>
             <select id="text-position" class="select">
-              <option>Top</option><option>Center</option><option selected>Bottom</option>
+              <option>Top</option><option>Center</option><option selected>Bottom</option><option>Custom</option>
             </select>
           </div>
           <div class="row">
@@ -731,8 +824,14 @@
       <label class="magnetic-toggle" title="Magnetic timeline: clips snap together, playhead snaps to edits">
         <input type="checkbox" id="chk-magnetic" checked><span class="switch"></span>Magnetic
       </label>
-      <span class="timeline-hint">Hover to skim · click or drag to seek · export blends transitions exactly</span>
+      <span class="timeline-hint">Drag blocks on V2/A2 tracks freely · gaps allowed</span>
+      <button id="btn-add-vtrack" class="btn btn-subtle btn-small" title="Add a video overlay track (V2, V3…)">+ Video track</button>
+      <button id="btn-add-atrack" class="btn btn-subtle btn-small" title="Add an audio track (A2, A3…)">+ Audio track</button>
       <div class="spacer"></div>
+      <label class="zoom-control" title="Track height">
+        <span class="muted small">Track</span>
+        <input id="track-height" type="range" min="34" max="96" step="2" value="58">
+      </label>
       <label class="zoom-control" title="Timeline zoom">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>
         <input id="timeline-zoom" type="range" min="1" max="4" step="0.1" value="1">
@@ -747,11 +846,12 @@
           <span>V1</span>
         </div>
         <div class="track-head lane-head" title="Titles track"><span>T1</span></div>
-        <div class="track-head lane-head" title="Overlay track"><span>O1</span></div>
+        <div class="track-head lane-head" title="Overlay track V2"><span>V2</span></div>
         <div class="track-head music-head" title="Music track">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
           <span>A1</span>
         </div>
+        <div id="extra-heads"></div>
       </div>
       <div class="timeline-scroll" id="timeline-scroll">
         <div id="timeline" class="timeline">
@@ -760,6 +860,7 @@
           <div id="titles-lane" class="role-lane titles-lane"></div>
           <div id="overlay-lane" class="role-lane overlay-lane"></div>
           <div id="music-lane" class="music-lane"></div>
+          <div id="extra-lanes"></div>
           <div id="skim-line" class="skim-line hidden"></div>
           <div id="playhead" class="playhead"></div>
         </div>
