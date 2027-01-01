@@ -30,6 +30,26 @@ When a new version is released on GitHub, Catcap shows an update popup on
 startup with the release notes and a download button. You can also check
 any time with the update button in the top bar.
 
+## Code signing policy
+
+Windows builds are currently **unsigned**, so SmartScreen may warn on
+first install (*More info → Run anyway*). An application for free
+open-source code signing via SignPath Foundation is prepared — see
+[SIGNING.md](SIGNING.md). Once approved, free code signing will be
+provided by SignPath.io, certificate by SignPath Foundation, and the
+publisher shown by Windows will be SignPath Foundation. Only installers
+built automatically by GitHub Actions from version tags in this public
+repository will be submitted for signing; locally built binaries never
+are. Every release requires manual approval before signing.
+
+- Committers and reviewers: Onik ([@jealousjellyfish09](https://github.com/jealousjellyfish09))
+- Approvers: Onik ([@jealousjellyfish09](https://github.com/jealousjellyfish09))
+
+Privacy: this program will not transfer any information to other
+networked systems unless specifically requested by the user or the
+person installing or operating it. (Optional update check against
+GitHub Releases; the Donate button opens Patreon in your browser.)
+
 ## Why Catcap?
 
 Other editors moved auto-captions behind Pro, watermark free exports, or
