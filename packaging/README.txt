@@ -2,7 +2,7 @@ Catcap - your own small video editor
 =====================================
 
 HOW TO START
-- Installer: double-click Catcap-Setup-0.5.0.exe, click Install, then
+- Installer: double-click Catcap-Setup-0.6.0.exe, click Install, then
   open Catcap from the Start Menu or Desktop shortcut. Uninstall any
   time from Windows Settings > Apps > Catcap.
 - Zip: unzip somewhere on your PC (not inside the zip), then

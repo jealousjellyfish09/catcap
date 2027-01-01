@@ -3,7 +3,7 @@ Catcap for Mac (Apple Silicon) — free forever
 
 Install
 -------
-1. Unzip Catcap-Mac-0.5.0.zip.
+1. Unzip Catcap-Mac-0.6.0.zip.
 2. Drag Catcap.app into your Applications folder.
 3. First launch only: right-click (or Control-click) Catcap.app and
    choose Open, then click Open in the dialog. If macOS still refuses,

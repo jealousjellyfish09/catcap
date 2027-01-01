@@ -24,7 +24,7 @@ OutFile "${OUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\Catcap"
 InstallDirRegKey HKCU "Software\Catcap" "InstallDir"
 RequestExecutionLevel user
-SetCompressor zlib
+SetCompressor lzma
 BrandingText "Catcap by Onik ${VERSION} - free forever, no watermark"
 
 VIProductVersion "${VERSION}.0"
@@ -57,8 +57,8 @@ Section "Catcap" SecMain
   File /r "${STAGE_DIR}\*.*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\Catcap"
-  CreateShortcut "$SMPROGRAMS\Catcap\Catcap.lnk" "$INSTDIR\Catcap.exe" "" "$INSTDIR\Catcap.exe" 0
-  CreateShortcut "$DESKTOP\Catcap.lnk" "$INSTDIR\Catcap.exe" "" "$INSTDIR\Catcap.exe" 0
+  CreateShortcut "$SMPROGRAMS\Catcap\Catcap.lnk" "$INSTDIR\Catcap.exe" "" "$INSTDIR\icon.ico" 0
+  CreateShortcut "$DESKTOP\Catcap.lnk" "$INSTDIR\Catcap.exe" "" "$INSTDIR\icon.ico" 0
   WriteRegStr HKCU "Software\Catcap" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Catcap" \
     "DisplayName" "Catcap"
@@ -67,7 +67,7 @@ Section "Catcap" SecMain
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Catcap" \
     "Publisher" "Onik"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Catcap" \
-    "DisplayIcon" "$INSTDIR\Catcap.exe"
+    "DisplayIcon" "$INSTDIR\icon.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Catcap" \
     "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Catcap" \
