@@ -36,7 +36,7 @@ jobs:
         env:
           DOWNLOADS: ${{ runner.temp }}/downloads
           OUT_DIR: ${{ github.workspace }}
-          SKIP_ICON_EXE: "1"
+          FORCE_EMBED_ICON: "1"
         run: bash scripts/build-installer.sh
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -66,7 +66,7 @@ jobs:
       - name: Package Catcap.app (arm64, bundled FFmpeg + whisper)
         env:
           DOWNLOADS: ${{ runner.temp }}/downloads
-          OUT: ${{ github.workspace }}/Catcap-Mac-0.5.0.zip
+          OUT: ${{ github.workspace }}/Catcap-Mac-0.6.0.zip
           WHISPER_DIR: /tmp/whisper-build/bin
         run: bash scripts/package-mac.sh
       - name: Publish GitHub Release (Mac)
