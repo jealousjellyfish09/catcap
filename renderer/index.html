@@ -69,7 +69,7 @@
       <select id="sel-quality" class="select" title="Export resolution">
         <option value="720">720p</option>
         <option value="1080" selected>1080p</option>
-        <option value="2160">2160p (4K) · Pro</option>
+        <option value="2160">2160p (4K)</option>
       </select>
     </div>
     <div class="topbar-divider"></div>
@@ -77,9 +77,17 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
       Export
     </button>
-    <button id="btn-pro" class="btn btn-pro" title="Catcap Pro">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8 4.5 4L12 5l4.5 7L21 8l-1.6 10H4.6z"/></svg>
-      Pro
+    <button id="btn-mcp" class="btn btn-mcp" title="MCP server — connect any AI app that supports MCP to Catcap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>
+      MCP
+    </button>
+    <button id="btn-tools" class="btn btn-ghost" title="Creator tools: silence removal, templates, markers, GIF, beats">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18v3h3l5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7z"/></svg>
+      Tools
+    </button>
+    <button id="btn-donate" class="btn btn-donate" title="Support Catcap on Patreon">
+      <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.7C6.4 17 3 13.6 3 9.9 3 7.2 5 5 7.6 5c1.7 0 3.3.9 4.4 2.4C13.1 5.9 14.7 5 16.4 5 19 5 21 7.2 21 9.9c0 3.7-3.4 7.1-9 10.8z"/></svg>
+      Donate
     </button>
     <button id="btn-update" class="icon-btn" title="Check for updates">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
@@ -88,6 +96,32 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3A2.6 2.6 0 1 1 12 12.4V14"/><circle cx="12" cy="17.2" r="0.6" fill="currentColor"/></svg>
     </button>
   </header>
+
+  <!-- First-run welcome: why Catcap -->
+  <div id="welcome-modal" class="modal-backdrop hidden">
+    <div class="modal-card welcome-card" role="dialog" aria-label="Welcome to Catcap">
+      <img src="../assets/lockup.png" alt="Catcap by Onik" class="lockup-img">
+      <h2>Welcome to Catcap</h2>
+      <p class="muted">The video editor that stays free.</p>
+      <ul class="welcome-list">
+        <li><b>Free forever, everything included</b> — 4K export, effects,
+            templates. No paywall, no watermark, no subscription.
+            Donations keep it alive.</li>
+        <li><b>Offline auto-captions</b> — the feature other editors moved
+            behind Pro. Yours run on your PC: private, no account,
+            no upload. Edit every line, Bengali included.</li>
+        <li><b>Silence + filler removal, Polish, viral caption styles</b> —
+            talking-head videos cleaned in clicks.</li>
+        <li><b>AI-ready with MCP</b> — connect Claude, Cursor, VS Code,
+            Windsurf or any MCP client and let your AI edit for you.</li>
+        <li><b>Small and fast</b> — installs in seconds, works offline.</li>
+      </ul>
+      <div class="modal-actions">
+        <button id="btn-welcome-sample" class="btn btn-ghost">Load sample project</button>
+        <button id="btn-welcome-start" class="btn btn-primary">Start editing</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Keyboard shortcuts help -->
   <div id="help-modal" class="modal-backdrop hidden">
@@ -135,37 +169,163 @@
     </div>
   </div>
 
-  <!-- Catcap Pro -->
-  <div id="pro-modal" class="modal-backdrop hidden">
-    <div class="modal-card pro-card" role="dialog" aria-label="Catcap Pro">
-      <img src="../assets/icon.png" alt="" class="modal-icon">
-      <h2>Catcap Pro</h2>
-      <p class="muted">The core editor is free forever — no watermark, ever.
-         Pro unlocks the extras for creators who want more:</p>
-      <ul class="pro-list">
-        <li><b>4K (2160p) export</b></li>
-        <li>Batch export <span class="muted">(coming soon)</span></li>
-        <li>Template pack <span class="muted">(coming soon)</span></li>
-        <li>AI tools <span class="muted">(coming soon)</span></li>
-      </ul>
-      <p id="pro-status" class="muted small"></p>
-      <div class="settings-row">
-        <label for="input-license">License key</label>
-        <span class="settings-inline">
-          <input id="input-license" type="text" spellcheck="false"
-                 placeholder="CATCAP-PRO-XXXX-XXXX-XXXX">
-          <button id="btn-activate-pro" class="btn btn-primary">Activate</button>
-        </span>
-      </div>
-      <p class="muted small">Already bought Pro? Paste your key. Keys are
-         checked on this PC for now; online verification arrives with the store.</p>
+  <!-- Donate (Patreon) -->
+  <div id="donate-modal" class="modal-backdrop hidden">
+    <div class="modal-card donate-card" role="dialog" aria-label="Donate to Catcap">
+      <img src="../assets/lockup.png" alt="Catcap by Onik" class="lockup-img">
+      <h2>Support Catcap</h2>
+      <p class="muted">Catcap is <b>free forever</b> — every feature, 4K export
+         included, no watermark, no paywall. It is built by a student, and
+         donations keep it going. Thank you!</p>
+      <p id="donate-status" class="muted small">Donations open our Patreon page in your browser.</p>
       <div class="modal-actions">
-        <button id="btn-pro-close" class="btn btn-ghost">Close</button>
+        <button id="btn-donate-patreon" class="btn btn-donate btn-lg">
+          Donate on Patreon
+        </button>
+        <button id="btn-donate-copy" class="btn btn-ghost" title="Copy the Patreon link">Copy link</button>
+        <button id="btn-donate-close" class="btn btn-ghost">Close</button>
       </div>
+      <p class="donate-url-row"><span id="donate-url-text">https://www.patreon.com/cw/jealousjellyfish09</span></p>
+      <button id="btn-donate-owner-toggle" class="btn btn-ghost btn-subtle"
+              aria-expanded="false">Owner settings</button>
+      <div class="settings-row hidden" id="donate-owner-settings">
+        <label for="input-donate-url">Patreon page URL (owner setting)</label>
+        <span class="settings-inline">
+          <input id="input-donate-url" type="text" spellcheck="false"
+                 placeholder="https://www.patreon.com/yourpage">
+          <button id="btn-save-donate-url" class="btn btn-subtle">Save</button>
+        </span>
+        <p class="muted small">Owner only: change the Patreon page the
+           Donate button opens. The baked-in page works out of the box.</p>
+      </div>
+    </div>
+  </div>
+  <!-- MCP server panel -->
+  <div id="mcp-modal" class="modal-backdrop hidden">
+    <div class="modal-card mcp-card" role="dialog" aria-label="Catcap MCP server">
+      <img src="../assets/icon.png" alt="" class="modal-icon">
+      <h2>Catcap MCP server</h2>
+      <p class="muted">Use Catcap from <b>any AI app that supports MCP</b> —
+         Claude, Cursor, VS Code, Windsurf, and more. Your AI can create
+         projects, add clips, effects, captions and text, then export MP4.</p>
+      <p id="mcp-status" class="mcp-status">Checking MCP server…</p>
+      <div class="mcp-tools" id="mcp-tools"></div>
+      <p class="mcp-label">Pick your AI app:</p>
+      <div class="mcp-client-tabs" id="mcp-client-tabs" role="tablist"></div>
+      <p class="muted small" id="mcp-where"></p>
+      <textarea id="mcp-config" class="mcp-config" readonly rows="9" spellcheck="false"
+        aria-label="MCP config to copy"></textarea>
+      <p class="muted small" id="mcp-note"></p>
+      <p class="muted small">The path above points at this installed copy
+         of Catcap. Node.js (free, nodejs.org) must be installed for the
+         MCP server; the Catcap app itself does not need it. The AI app
+         must run on this same computer, and may need a restart after
+         saving the config.</p>
+      <div class="mcp-examples">
+        <p class="mcp-label">Try telling your AI:</p>
+        <p class="mcp-example">“Use Catcap: make a 9:16 project from my video, add auto-captions and a glitch effect, export 1080p.”</p>
+        <p class="mcp-example">“List Catcap effects, then add a Pop title saying Day 1.”</p>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-mcp-copy" class="btn btn-primary">Copy config</button>
+        <button id="btn-mcp-test" class="btn btn-ghost">Test MCP</button>
+        <button id="btn-mcp-close" class="btn btn-ghost">Close</button>
+      </div>
+      <p id="mcp-test-result" class="muted small"></p>
     </div>
   </div>
   <div id="toasts" class="toasts"></div>
   <div id="trim-tooltip" class="trim-tooltip hidden"></div>
+
+  <!-- Creator tools (v0.5) -->
+  <div id="tools-modal" class="modal-backdrop hidden">
+    <div class="modal-card tools-card" role="dialog" aria-label="Creator tools">
+      <h2>Creator tools</h2>
+      <p class="muted">Free offline tools for videographers. Everything here
+         is undoable with Ctrl+Z.</p>
+      <section class="tool-section">
+        <h3>One-click Polish</h3>
+        <p class="muted small">Clean audio, loudness, color grade, music
+           ducking and Bold Pop captions — one button.</p>
+        <div class="btn-row">
+          <button id="btn-polish" class="btn btn-primary">Polish my video</button>
+        </div>
+        <p id="polish-result" class="muted small"></p>
+      </section>
+      <section class="tool-section">
+        <h3>Viral caption styles</h3>
+        <p class="muted small">Free styled auto-captions, burned into export.
+           Run Auto-captions first, then pick a look.</p>
+        <div class="btn-row wrap" id="caption-preset-buttons"></div>
+      </section>
+      <section class="tool-section">
+        <h3>Filler words &amp; punch-ins</h3>
+        <div class="btn-row wrap">
+          <button id="btn-filler-find" class="btn btn-subtle">Find filler words</button>
+          <button id="btn-filler-apply" class="btn btn-subtle" disabled>Cut fillers</button>
+          <button id="btn-punchins" class="btn btn-subtle">Auto punch-in zooms</button>
+        </div>
+        <p id="filler-result" class="muted small"></p>
+      </section>
+      <section class="tool-section">
+        <h3>Silence removal</h3>
+        <p class="muted small">Find silent parts in the selected clip, preview
+           them, then cut them out.</p>
+        <div class="row two">
+          <label>Threshold (dB)
+            <span class="num-wrap"><input id="silence-db" type="number" min="-60" max="-10" step="1" value="-35"></span></label>
+          <label>Min silence (s)
+            <span class="num-wrap"><input id="silence-min" type="number" min="0.1" max="5" step="0.1" value="0.5"></span></label>
+        </div>
+        <div class="btn-row">
+          <button id="btn-silence-find" class="btn btn-primary">Find silence</button>
+          <button id="btn-silence-apply" class="btn btn-ghost" disabled>Remove silence</button>
+        </div>
+        <p id="silence-result" class="muted small"></p>
+      </section>
+      <section class="tool-section">
+        <h3>Templates</h3>
+        <div class="btn-row wrap" id="template-buttons"></div>
+      </section>
+      <section class="tool-section">
+        <h3>Graphics</h3>
+        <div class="btn-row wrap">
+          <button class="btn btn-subtle" data-graphic="subscribe">Subscribe button</button>
+          <button class="btn btn-subtle" data-graphic="lowerThird">Lower third</button>
+          <button class="btn btn-subtle" data-graphic="arrow">Arrow</button>
+          <button class="btn btn-subtle" data-graphic="circle">Highlight box</button>
+        </div>
+        <div id="graphic-list"></div>
+      </section>
+      <section class="tool-section">
+        <h3>Markers, chapters &amp; beats</h3>
+        <div class="btn-row wrap">
+          <button id="btn-marker-add" class="btn btn-subtle">Add marker at playhead</button>
+          <button id="btn-chapters-copy" class="btn btn-subtle">Copy YouTube chapters</button>
+          <button id="btn-beats" class="btn btn-subtle">Detect beats (music)</button>
+        </div>
+        <div id="marker-list"></div>
+      </section>
+      <section class="tool-section">
+        <h3>Export presets &amp; extras</h3>
+        <div class="btn-row wrap" id="export-preset-buttons"></div>
+        <div class="btn-row wrap">
+          <button id="btn-export-batch" class="btn btn-subtle">Batch export all presets</button>
+          <button id="btn-export-shorts" class="btn btn-subtle">Long video → Shorts (9:16)</button>
+          <button id="btn-snapshot" class="btn btn-subtle">Save snapshot frame (PNG)</button>
+          <button id="btn-export-gif" class="btn btn-subtle">Export GIF</button>
+        </div>
+        <div class="row">
+          <label for="thumb-text">Thumbnail text</label>
+          <input id="thumb-text" type="text" class="text-input" value="WATCH THIS">
+          <button id="btn-thumbnail" class="btn btn-subtle">Make thumbnail (PNG)</button>
+        </div>
+      </section>
+      <div class="modal-actions">
+        <button id="btn-tools-close" class="btn btn-primary">Done</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Export progress modal -->
   <div id="export-bar" class="modal-backdrop hidden">
@@ -182,7 +342,15 @@
   </div>
 
   <main class="layout">
-    <aside class="panel media-panel">
+    <aside class="panel media-panel browser-panel">
+      <nav class="browser-tabs" role="tablist" aria-label="Browser">
+        <button class="browser-tab active" data-browser-tab="media" role="tab">Media</button>
+        <button class="browser-tab" data-browser-tab="effects" role="tab">Effects</button>
+        <button class="browser-tab" data-browser-tab="titles" role="tab">Titles</button>
+        <button class="browser-tab" data-browser-tab="captions" role="tab">Captions</button>
+        <button class="browser-tab" data-browser-tab="index" role="tab">Index</button>
+      </nav>
+      <div class="browser-page" data-browser-page="media">
       <div class="panel-header">
         <h2>Media</h2>
         <span id="media-count" class="count-badge hidden">0</span>
@@ -212,6 +380,28 @@
         </div>
         <button id="btn-music-clear" class="btn btn-subtle btn-block">Remove music</button>
       </section>
+      </div>
+      <div class="browser-page hidden" data-browser-page="effects">
+        <div class="panel-header"><h2>Effects browser</h2></div>
+        <input id="effects-search" class="text-input browser-search" type="text"
+               placeholder="Search effects, grades, transitions…" spellcheck="false">
+        <p class="muted small">Select a clip, then click a preset to apply it.</p>
+        <div id="effects-browser"></div>
+      </div>
+      <div class="browser-page hidden" data-browser-page="titles">
+        <div class="panel-header"><h2>Titles browser</h2></div>
+        <p class="muted small">One-click title presets, added at the playhead.</p>
+        <div id="titles-browser" class="titles-grid"></div>
+      </div>
+      <div class="browser-page hidden" data-browser-page="captions">
+        <div class="panel-header"><h2>Captions</h2></div>
+        <div id="captions-slot"></div>
+      </div>
+      <div class="browser-page hidden" data-browser-page="index">
+        <div class="panel-header"><h2>Timeline index</h2></div>
+        <p class="muted small">Click an item to jump the playhead to it.</p>
+        <div id="timeline-index"></div>
+      </div>
     </aside>
 
     <section class="preview-panel">
@@ -226,6 +416,7 @@
           </div>
           <div id="preview-vignette" class="hidden"></div>
           <div id="preview-texts"></div>
+          <div id="preview-caption" class="hidden"></div>
         </div>
       </div>
       <div class="transport">
@@ -236,10 +427,21 @@
           <button id="btn-play" class="play-btn" title="Play / pause (Space)"></button>
           <span id="time-label" class="timecode">0:00.0 / 0:00.0</span>
         </div>
+        <div class="audio-meters" id="audio-meters" title="Preview audio level" aria-hidden="true">
+          <span class="meter-bar"></span><span class="meter-bar"></span>
+        </div>
+        <div class="viewer-zoom" role="group" aria-label="Viewer zoom">
+          <button id="btn-zoom-fit" class="btn btn-subtle active" title="Fit viewer">Fit</button>
+          <button id="btn-zoom-100" class="btn btn-subtle" title="Zoom viewer to 100%">100%</button>
+        </div>
         <div class="spacer"></div>
         <button id="btn-add-text" class="btn btn-ghost" title="Add a text overlay at the playhead">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/></svg>
           Add text
+        </button>
+        <button id="btn-captions" class="btn btn-ghost" title="Auto-captions (offline, free)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h4M13 12h4M7 15.5h7"/></svg>
+          Captions
         </button>
         <button id="btn-split" class="btn btn-ghost" title="Split the clip at the playhead">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8 7.5 20 19"/><path d="M8 16.5 20 5"/></svg>
@@ -247,10 +449,16 @@
         </button>
       </div>
       <p id="status" class="status"></p>
+    <p class="credit">Catcap by Onik</p>
     </section>
 
-    <aside class="panel props-panel">
-      <div class="panel-header"><h2>Properties</h2></div>
+    <aside class="panel props-panel inspector-panel">
+      <div class="panel-header"><h2>Inspector</h2></div>
+      <nav class="inspector-tabs" role="tablist" aria-label="Inspector">
+        <button class="inspector-tab active" data-inspector-tab="video" role="tab">Video</button>
+        <button class="inspector-tab" data-inspector-tab="audio" role="tab">Audio</button>
+        <button class="inspector-tab" data-inspector-tab="color" role="tab">Color</button>
+      </nav>
       <div id="props-empty" class="props-empty">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 15 5-5 4 4 3-3 6 6"/></svg>
         <p>Select a clip on the timeline<br>to edit its properties.</p>
@@ -272,7 +480,7 @@
           </button>
         </div>
 
-        <section class="prop-section">
+        <section class="prop-section" data-inspector="video">
           <h3>Trim</h3>
           <div class="row two">
             <label>Start
@@ -284,7 +492,7 @@
           </div>
         </section>
 
-        <section class="prop-section">
+        <section class="prop-section" data-inspector="audio">
           <h3>Speed &amp; Audio</h3>
           <div class="slider-row">
             <label for="prop-speed">Speed</label>
@@ -306,12 +514,49 @@
           </div>
         </section>
 
-        <section class="prop-section">
+        <section class="prop-section" data-inspector="audio">
+          <h3>Audio tools</h3>
+          <div class="switch-list">
+            <label class="switch-row"><span>Noise reduction</span>
+              <input type="checkbox" id="at-noise"><span class="switch"></span></label>
+            <label class="switch-row"><span>Voice enhance</span>
+              <input type="checkbox" id="at-voice"><span class="switch"></span></label>
+            <label class="switch-row"><span>Loudness normalize (-16 LUFS)</span>
+              <input type="checkbox" id="at-normalize"><span class="switch"></span></label>
+            <label class="switch-row"><span>Duck music under voice</span>
+              <input type="checkbox" id="at-ducking"><span class="switch"></span></label>
+          </div>
+          <h3>Speed ramp</h3>
+          <div class="btn-row wrap">
+            <button class="btn btn-subtle" data-ramp="RampIn">Ramp in</button>
+            <button class="btn btn-subtle" data-ramp="RampOut">Ramp out</button>
+            <button class="btn btn-subtle" data-ramp="SlowMiddle">Slow-mo middle</button>
+            <button class="btn btn-subtle" data-ramp="FastMiddle">Fast middle</button>
+          </div>
+        </section>
+
+        <section class="prop-section" data-inspector="video">
+          <h3>Auto-reframe</h3>
+          <div class="row">
+            <label for="prop-reframe">Crop</label>
+            <select id="prop-reframe" class="select">
+              <option value="Fit">Fit (letterbox)</option>
+              <option value="Center">Fill — center crop</option>
+              <option value="Left">Fill — left crop</option>
+              <option value="Right">Fill — right crop</option>
+            </select>
+          </div>
+          <p class="muted small">Fill crops to the project shape, e.g. 16:9 into
+             9:16. Background blur fill is under Effects.</p>
+        </section>
+
+        <section class="prop-section" data-inspector="color">
           <h3>Color</h3>
           <div id="filter-chips" class="chip-grid"></div>
           <select id="prop-filter" class="visually-hidden" aria-hidden="true" tabindex="-1">
             <option>None</option><option>Vivid</option><option>Warm</option>
             <option>Cool</option><option>Mono</option><option>Vintage</option>
+            <option>TealOrange</option><option>Cinematic</option><option>FadedFilm</option>
           </select>
           <div class="slider-row">
             <label for="prop-brightness">Brightness</label>
@@ -325,9 +570,14 @@
             <label for="prop-saturation">Saturation</label>
             <input id="prop-saturation" type="range" min="-1" max="1" step="0.01">
           </div>
+          <div class="btn-row">
+            <button id="btn-lut" class="btn btn-subtle">Import LUT (.cube)</button>
+            <button id="btn-lut-clear" class="btn btn-subtle">Clear LUT</button>
+          </div>
+          <p id="lut-name" class="muted small"></p>
         </section>
 
-        <section class="prop-section">
+        <section class="prop-section" data-inspector="video">
           <h3>Effects</h3>
           <div class="slider-row">
             <label for="prop-blur">Blur</label>
@@ -347,10 +597,36 @@
               <input type="checkbox" id="fx-vignette"><span class="switch"></span></label>
             <label class="switch-row"><span>Slow zoom</span>
               <input type="checkbox" id="fx-zoom"><span class="switch"></span></label>
+            <label class="switch-row"><span>Glitch</span>
+              <input type="checkbox" id="fx-glitch"><span class="switch"></span></label>
+            <label class="switch-row"><span>RGB split</span>
+              <input type="checkbox" id="fx-rgbSplit"><span class="switch"></span></label>
+            <label class="switch-row"><span>Film grain</span>
+              <input type="checkbox" id="fx-filmGrain"><span class="switch"></span></label>
+            <label class="switch-row"><span>Light leak</span>
+              <input type="checkbox" id="fx-lightLeak"><span class="switch"></span></label>
+            <label class="switch-row"><span>Camera shake</span>
+              <input type="checkbox" id="fx-shake"><span class="switch"></span></label>
+            <label class="switch-row"><span>Zoom punch</span>
+              <input type="checkbox" id="fx-zoomPunch"><span class="switch"></span></label>
+            <label class="switch-row"><span>Reverse</span>
+              <input type="checkbox" id="fx-reverse"><span class="switch"></span></label>
+            <label class="switch-row"><span>Freeze frame</span>
+              <input type="checkbox" id="fx-freeze"><span class="switch"></span></label>
+            <label class="switch-row"><span>Background blur fill</span>
+              <input type="checkbox" id="fx-bgBlur"><span class="switch"></span></label>
+            <label class="switch-row"><span>Smooth slow-mo</span>
+              <input type="checkbox" id="fx-smoothSlow"><span class="switch"></span></label>
+            <label class="switch-row"><span>Chroma key (green screen)</span>
+              <input type="checkbox" id="fx-chromaKey"><span class="switch"></span></label>
+          </div>
+          <div class="row">
+            <label for="fx-chroma-color">Key color</label>
+            <input id="fx-chroma-color" type="color" value="#00ff00">
           </div>
         </section>
 
-        <section class="prop-section">
+        <section class="prop-section" data-inspector="video">
           <h3>Transition to next clip</h3>
           <div id="transition-segments" class="segmented"></div>
           <select id="prop-transition" class="visually-hidden" aria-hidden="true" tabindex="-1">
@@ -359,6 +635,18 @@
             <option value="SlideLeft">Slide left</option>
             <option value="SlideRight">Slide right</option>
             <option value="Circle">Circle</option>
+            <option value="WhipPan">Whip pan</option>
+            <option value="Zoom">Zoom</option>
+            <option value="Glitch">Glitch</option>
+            <option value="DipBlack">Dip to black</option>
+            <option value="DipWhite">Flash white</option>
+            <option value="WipeLeft">Wipe</option>
+            <option value="Dissolve">Dissolve</option>
+            <option value="SlideUp">Slide up</option>
+            <option value="SlideDown">Slide down</option>
+            <option value="CircleClose">Circle close</option>
+            <option value="Radial">Radial</option>
+            <option value="Diagonal">Diagonal</option>
           </select>
           <div class="row">
             <label for="prop-transition-dur">Duration</label>
@@ -393,17 +681,57 @@
               <option>Top</option><option>Center</option><option selected>Bottom</option>
             </select>
           </div>
+          <div class="row">
+            <label for="text-animation">Animation</label>
+            <select id="text-animation" class="select">
+              <option>None</option><option>Typewriter</option><option>Fade</option>
+              <option>Pop</option><option>SlideUp</option>
+            </select>
+          </div>
           <button id="btn-text-delete" class="btn btn-subtle btn-danger btn-block">Delete text</button>
         </section>
       </div>
       <div id="text-list"></div>
+
+      <section class="prop-section captions-box">
+        <h3>Captions</h3>
+        <p class="muted small">Free offline auto-captions (whisper.cpp).
+           Edit any line, style it, burn it into the export or save .srt.</p>
+        <div class="btn-row">
+          <button id="btn-auto-captions" class="btn btn-primary">Auto-captions</button>
+          <button id="btn-import-srt" class="btn btn-subtle">Import .srt</button>
+          <button id="btn-export-srt" class="btn btn-subtle">Export .srt</button>
+        </div>
+        <div class="row two">
+          <label>Text <input id="cap-color" type="color" value="#ffffff"></label>
+          <label>Highlight <input id="cap-highlight" type="color" value="#ffb020"></label>
+        </div>
+        <div class="slider-row">
+          <label for="cap-size">Size</label>
+          <input id="cap-size" type="range" min="0.03" max="0.1" step="0.005" value="0.055">
+        </div>
+        <label class="switch-row"><span>Word highlight (preview)</span>
+          <input type="checkbox" id="cap-word-highlight" checked><span class="switch"></span></label>
+        <div id="caption-list" class="caption-list"></div>
+      </section>
+
+      <section class="prop-section overlay-box" data-inspector="video">
+        <h3>Overlay / PiP</h3>
+        <p class="muted small">Add the selected clip's media as a picture-in-picture
+           overlay at the playhead, with optional green-screen key.</p>
+        <button id="btn-add-overlay" class="btn btn-subtle btn-block">Add overlay at playhead</button>
+        <div id="overlay-list"></div>
+      </section>
     </aside>
   </main>
 
   <footer class="timeline-wrap">
     <div class="timeline-toolbar">
       <span class="timeline-title">Timeline</span>
-      <span class="timeline-hint">Click or drag to seek · transitions preview approximately, export blends exactly</span>
+      <label class="magnetic-toggle" title="Magnetic timeline: clips snap together, playhead snaps to edits">
+        <input type="checkbox" id="chk-magnetic" checked><span class="switch"></span>Magnetic
+      </label>
+      <span class="timeline-hint">Hover to skim · click or drag to seek · export blends transitions exactly</span>
       <div class="spacer"></div>
       <label class="zoom-control" title="Timeline zoom">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>
@@ -418,6 +746,8 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/></svg>
           <span>V1</span>
         </div>
+        <div class="track-head lane-head" title="Titles track"><span>T1</span></div>
+        <div class="track-head lane-head" title="Overlay track"><span>O1</span></div>
         <div class="track-head music-head" title="Music track">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
           <span>A1</span>
@@ -427,7 +757,10 @@
         <div id="timeline" class="timeline">
           <div id="timeline-ruler" class="timeline-ruler"></div>
           <div id="timeline-track" class="timeline-track"></div>
+          <div id="titles-lane" class="role-lane titles-lane"></div>
+          <div id="overlay-lane" class="role-lane overlay-lane"></div>
           <div id="music-lane" class="music-lane"></div>
+          <div id="skim-line" class="skim-line hidden"></div>
           <div id="playhead" class="playhead"></div>
         </div>
       </div>
@@ -438,7 +771,8 @@
 <audio id="preview-music"></audio>
 <script src="../src/model.js"></script>
 <script src="../src/history.js"></script>
-<script src="../src/pro.js"></script>
+<script src="../src/donate.js"></script>
+<script src="../src/features.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

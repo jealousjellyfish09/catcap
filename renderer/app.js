@@ -11,6 +11,8 @@ let playing = false;
 let playClockStart = 0;    // performance.now() when play pressed
 let playheadAtStart = 0;
 let currentClipIndex = -1;
+let skimTime = null; // hover-skim preview time (playhead untouched)
+function previewTime() { return skimTime === null ? playhead : skimTime; }
 let rafId = null;
 
 const video = $('preview-video');
@@ -106,6 +108,18 @@ function restoreSnapshot(snap) {
     if (!c.transitionToNext) c.transitionToNext = 'None';
     if (!c.transitionDuration) c.transitionDuration = 0.5;
   });
+  project.captions = project.captions || [];
+  project.overlays = project.overlays || [];
+  project.markers = project.markers || [];
+  project.graphics = project.graphics || [];
+  project.clips.forEach((c) => {
+    c.audioTools = Object.assign(
+      { noiseReduce: false, normalize: false, voiceEnhance: false },
+      c.audioTools || {});
+    if (!c.reframe) c.reframe = 'Fit';
+    if (c.lutPath === undefined) c.lutPath = '';
+  });
+  project.captionStyle = Object.assign(M.defaultCaptionStyle(), project.captionStyle || {});
   if (!project.clips.some((c) => c.id === selectedClipId)) {
     selectedClipId = project.clips.length ? project.clips[0].id : null;
   }
@@ -188,6 +202,8 @@ function showApp() {
           savedSnapshot = null;
           updateHistoryButtons(); updateDirtyUI();
           setStatus('Recovered your autosaved project.', false, true);
+          renderAll(); syncPreview(true);
+          if (!showApp._v3) { showApp._v3 = true; initV3(); }
           return;
         }
       }
@@ -428,8 +444,9 @@ function seekFromEvent(e) {
   const rect = $('timeline').getBoundingClientRect();
   const frac = M.clamp((e.clientX - rect.left) / rect.width, 0, 1);
   let t = frac * total();
-  // Snap to clip boundaries within ~8px.
-  if (total() > 0) {
+  // Snap to clip boundaries within ~8px (magnetic timeline).
+  const magnetic = !$('chk-magnetic') || $('chk-magnetic').checked;
+  if (magnetic && total() > 0) {
     const snapSecs = 8 / rect.width * total();
     const starts = M.clipStarts(project);
     const bounds = [0, total()];
@@ -580,11 +597,17 @@ function cssFilterFor(clip) {
   if (fx.invert) parts.push('invert(1)');
   if (fx.blur > 0.05) parts.push(`blur(${(fx.blur * 0.6).toFixed(1)}px)`);
   if (fx.pixelate) parts.push('contrast(1.05)'); // pixelate is export-exact only
+  if (fx.lightLeak) parts.push('sepia(0.35) saturate(1.2) brightness(1.06)');
+  if (fx.filmGrain) parts.push('contrast(1.06)');
+  if (fx.glitch || fx.rgbSplit) parts.push('saturate(1.3) hue-rotate(-6deg)');
+  if (clip.filter === 'TealOrange') parts.push('sepia(0.22) saturate(1.25) contrast(1.1)');
+  if (clip.filter === 'Cinematic') parts.push('contrast(1.18) saturate(0.85)');
+  if (clip.filter === 'FadedFilm') parts.push('sepia(0.3) contrast(0.85) brightness(1.07)');
   return parts.join(' ');
 }
 
 function syncPreview(force) {
-  const loc = M.locate(project, playhead);
+  const loc = M.locate(project, previewTime());
   const placeholder = $('preview-placeholder');
   if (!loc) {
     video.classList.add('hidden'); image.classList.add('hidden');
@@ -659,17 +682,58 @@ function renderPreviewTexts() {
   wrap.innerHTML = '';
   const stageH = $('stage').clientHeight || 400;
   project.texts.forEach((text) => {
-    if (playhead < text.start || playhead > text.end) return;
+    if (previewTime() < text.start || previewTime() > text.end) return;
     const el = document.createElement('div');
     el.className = 'preview-text';
-    el.textContent = text.text;
+    const anim = text.animation || 'None';
+    const local = previewTime() - text.start;
+    el.textContent = anim === 'Typewriter'
+      ? text.text.slice(0, Math.max(1, Math.floor(local / 0.09) + 1))
+      : text.text;
+    if (anim === 'Fade') {
+      el.style.opacity = String(M.clamp(Math.min(local / 0.4,
+        (text.end - previewTime()) / 0.4), 0, 1));
+    }
     el.style.fontSize = Math.max(12, stageH * (text.size || 0.06)) + 'px';
     el.style.color = typeof text.color === 'string' ? text.color : '#ffffff';
     if (text.position === 'Top') el.style.top = '6%';
     else if (text.position === 'Center') { el.style.top = '50%'; el.style.transform = 'translate(-50%,-50%)'; }
     else el.style.bottom = '8%';
+    if (anim === 'Pop') {
+      const sc = 0.4 + 0.6 * M.clamp(local / 0.35, 0, 1);
+      el.style.transform = `translateX(-50%) scale(${sc.toFixed(3)})`;
+    } else if (anim === 'SlideUp') {
+      const dy = (1 - M.clamp(local / 0.45, 0, 1)) * stageH * 0.08;
+      el.style.transform = `translateX(-50%) translateY(${dy.toFixed(1)}px)`;
+    }
     wrap.appendChild(el);
   });
+  renderPreviewCaption(stageH);
+}
+function renderPreviewCaption(stageH) {
+  const el = $('preview-caption');
+  const cap = (project.captions || []).find(
+    (c) => previewTime() >= c.start && previewTime() <= c.end);
+  if (!cap) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+  const style = Object.assign(M.defaultCaptionStyle(), project.captionStyle || {});
+  el.classList.remove('hidden');
+  el.style.fontSize = Math.max(12, stageH * style.size) + 'px';
+  el.style.color = style.color;
+  el.style.background = 'rgba(0,0,0,' + (style.boxOpacity ?? 0.55) + ')';
+  if (style.wordHighlight) {
+    const words = cap.text.split(/\s+/).filter(Boolean);
+    const frac = (previewTime() - cap.start) / Math.max(0.01, cap.end - cap.start);
+    const active = Math.min(words.length - 1, Math.floor(frac * words.length));
+    el.innerHTML = '';
+    words.forEach((word, i) => {
+      const span = document.createElement('span');
+      span.textContent = word + (i < words.length - 1 ? ' ' : '');
+      if (i === active) span.style.color = style.highlightColor;
+      el.appendChild(span);
+    });
+  } else {
+    el.textContent = cap.text;
+  }
 }
 
 function syncMusic(force) {
@@ -751,7 +815,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.code === 'ArrowRight') { e.preventDefault(); seek(playhead + (e.shiftKey ? 5 : 1)); }
   else if (e.code === 'Home') { e.preventDefault(); seek(0); }
   else if (e.code === 'End') { e.preventDefault(); seek(total()); }
-  else if (e.code === 'Escape') { $('help-modal').classList.add('hidden'); $('update-modal').classList.add('hidden'); $('pro-modal').classList.add('hidden'); }
+  else if (e.code === 'Escape') { $('help-modal').classList.add('hidden'); $('update-modal').classList.add('hidden'); $('donate-modal').classList.add('hidden'); $('mcp-modal').classList.add('hidden'); $('tools-modal').classList.add('hidden'); }
 });
 
 // ---------- properties panel ----------
@@ -813,10 +877,13 @@ $('prop-filter').addEventListener('change', (e) => {
 $('prop-transition').addEventListener('change', (e) => {
   if (clip()) { clip().transitionToNext = e.target.value; afterEdit(); }
 });
-['sharpen', 'sepia', 'invert', 'pixelate', 'vignette', 'zoom'].forEach((fx) => {
+['sharpen', 'sepia', 'invert', 'pixelate', 'vignette', 'zoom', 'glitch', 'rgbSplit', 'filmGrain', 'lightLeak', 'shake', 'zoomPunch', 'reverse', 'freeze', 'bgBlur', 'smoothSlow', 'chromaKey'].forEach((fx) => {
   $('fx-' + fx).addEventListener('change', (e) => {
     if (clip()) { clip().effects[fx] = e.target.checked; afterEdit(); }
   });
+});
+$('fx-chroma-color').addEventListener('input', (e) => {
+  if (clip()) { clip().effects.chromaColor = e.target.value; afterEdit(); }
 });
 function moveClip(dir) {
   const i = project.clips.findIndex((c) => c.id === selectedClipId);
@@ -860,7 +927,7 @@ function renderProps() {
     refreshers.forEach((r) => r());
     $('prop-filter').value = c.filter;
     $('prop-transition').value = c.transitionToNext;
-    ['sharpen', 'sepia', 'invert', 'pixelate', 'vignette', 'zoom'].forEach((fx) => {
+    ['sharpen', 'sepia', 'invert', 'pixelate', 'vignette', 'zoom', 'glitch', 'rgbSplit', 'filmGrain', 'lightLeak', 'shake', 'zoomPunch', 'reverse', 'freeze', 'bgBlur', 'smoothSlow', 'chromaKey'].forEach((fx) => {
       $('fx-' + fx).checked = Boolean(c.effects[fx]);
     });
   }
@@ -873,7 +940,7 @@ $('btn-add-text').addEventListener('click', () => {
     id: project.nextId++, text: 'Your text',
     start: Math.round(playhead * 10) / 10,
     end: Math.round((playhead + 3) * 10) / 10,
-    size: 0.06, color: '#ffffff', position: 'Bottom',
+    size: 0.06, color: '#ffffff', position: 'Bottom', animation: 'None',
   };
   project.texts.push(text);
   selectedTextId = text.id;
@@ -892,6 +959,7 @@ function renderTextProps() {
     $('text-size').value = text.size;
     $('text-color').value = typeof text.color === 'string' ? text.color : '#ffffff';
     $('text-position').value = text.position;
+    $('text-animation').value = text.animation || 'None';
   }
   const list = $('text-list');
   list.innerHTML = '';
@@ -908,6 +976,7 @@ function renderTextProps() {
 [['text-content', 'text', (v) => v], ['text-start', 'start', parseFloat],
  ['text-end', 'end', parseFloat], ['text-size', 'size', parseFloat],
  ['text-color', 'color', (v) => v], ['text-position', 'position', (v) => v],
+ ['text-animation', 'animation', (v) => v],
 ].forEach(([id, key, conv]) => {
   $(id).addEventListener('input', (e) => {
     const t = selectedText();
@@ -941,13 +1010,8 @@ $('sel-aspect').addEventListener('change', (e) => {
   project.aspect = e.target.value; applyAspect();
 });
 $('sel-quality').addEventListener('change', (e) => {
-  const side = parseInt(e.target.value, 10);
-  if (side >= 2160 && !isProUser()) {
-    e.target.value = String(project.exportLongSide);
-    openProModal('4K (2160p) export is a Catcap Pro feature.');
-    return;
-  }
-  project.exportLongSide = side;
+  // Every quality is free, 4K included — no paywall.
+  project.exportLongSide = parseInt(e.target.value, 10);
 });
 function applyAspect() {
   const stage = $('stage');
@@ -984,6 +1048,9 @@ $('btn-open').addEventListener('click', async () => {
       if (!c.transitionToNext) c.transitionToNext = 'None';
       if (!c.transitionDuration) c.transitionDuration = 0.5;
     });
+    project.captions = project.captions || [];
+    project.overlays = project.overlays || [];
+    project.captionStyle = Object.assign(M.defaultCaptionStyle(), project.captionStyle || {});
     selectedClipId = project.clips.length ? project.clips[0].id : null;
     selectedTextId = null; playhead = 0; currentClipIndex = -1;
     $('sel-aspect').value = project.aspect;
@@ -1024,7 +1091,7 @@ $('btn-export-cancel').addEventListener('click', () => window.catcap.exportCance
 function buildChoiceControls() {
   const chips = $('filter-chips');
   chips.innerHTML = '';
-  ['None', 'Vivid', 'Warm', 'Cool', 'Mono', 'Vintage'].forEach((name) => {
+  Object.keys(M.FILTER_PRESETS).forEach((name) => {
     const b = document.createElement('button');
     b.className = 'chip';
     b.textContent = name;
@@ -1039,8 +1106,10 @@ function buildChoiceControls() {
   });
   const segs = $('transition-segments');
   segs.innerHTML = '';
-  [['None', 'None'], ['Fade', 'Fade'], ['SlideLeft', 'Slide ←'],
-   ['SlideRight', 'Slide →'], ['Circle', 'Circle']].forEach(([value, label]) => {
+  [['None', 'None'], ['Fade', 'Fade'], ['WhipPan', 'Whip'],
+   ['Zoom', 'Zoom'], ['Glitch', 'Glitch'], ['DipWhite', 'Flash'],
+   ['DipBlack', 'Dip'], ['SlideLeft', 'Slide ←'], ['SlideRight', 'Slide →'],
+   ['Circle', 'Circle'], ['Dissolve', 'Dissolve']].forEach(([value, label]) => {
     const b = document.createElement('button');
     b.textContent = label;
     b.dataset.transition = value;
@@ -1064,55 +1133,208 @@ function syncChoiceControls() {
   });
 }
 
+// ---------- captions + overlay ----------
+function renderCaptions() {
+  const style = Object.assign(M.defaultCaptionStyle(), project.captionStyle || {});
+  project.captionStyle = style;
+  $('cap-color').value = style.color;
+  $('cap-highlight').value = style.highlightColor;
+  $('cap-size').value = style.size;
+  $('cap-word-highlight').checked = Boolean(style.wordHighlight);
+  const list = $('caption-list');
+  list.innerHTML = '';
+  (project.captions || []).forEach((cap, i) => {
+    const row = document.createElement('div');
+    row.className = 'caption-row';
+    row.innerHTML = `<span class="cap-time">${M.fmtTime(cap.start)}</span>` +
+      `<input type="text" class="cap-text"><button class="cap-del" title="Delete caption">×</button>`;
+    const input = row.querySelector('.cap-text');
+    input.value = cap.text;
+    input.addEventListener('input', () => {
+      cap.text = input.value; scheduleHistory(); renderPreviewTexts();
+    });
+    input.addEventListener('focus', () => seek(cap.start));
+    row.querySelector('.cap-del').onclick = () => {
+      project.captions.splice(i, 1); renderAll(); syncPreview(true);
+    };
+    list.appendChild(row);
+  });
+  if (!(project.captions || []).length) {
+    list.innerHTML = '<p class="muted small">No captions yet. Press Auto-captions.</p>';
+  }
+}
+function renderOverlays() {
+  const list = $('overlay-list');
+  list.innerHTML = '';
+  (project.overlays || []).forEach((ov, i) => {
+    const media = M.mediaById(project, ov.mediaId);
+    const row = document.createElement('div');
+    row.className = 'overlay-row';
+    row.innerHTML = `<span class="ov-name"></span>` +
+      `<span class="muted small">${M.fmtTime(ov.start)}–${M.fmtTime(ov.end)}</span>` +
+      `<label class="ov-key"><input type="checkbox" ${ov.chromaKey ? 'checked' : ''}> key</label>` +
+      `<button class="cap-del" title="Delete overlay">×</button>`;
+    row.querySelector('.ov-name').textContent = media ? media.name : 'Missing';
+    row.querySelector('.ov-key input').addEventListener('change', (e) => {
+      ov.chromaKey = e.target.checked; scheduleHistory();
+    });
+    row.querySelector('.cap-del').onclick = () => {
+      project.overlays.splice(i, 1); renderAll();
+    };
+    list.appendChild(row);
+  });
+}
+async function runAutoCaptions() {
+  if (!project.clips.length) { setStatus('Add a clip first.', true, true); return; }
+  const btn = $('btn-auto-captions');
+  btn.disabled = true; btn.textContent = 'Listening…';
+  setStatus('Auto-captions running offline (whisper.cpp)…');
+  try {
+    const res = await window.catcap.captionsAuto(serializableProject(), 'auto');
+    project.captions = (res.cues || []).map((c) =>
+      ({ id: project.nextId++, start: c.start, end: c.end, text: c.text }));
+    setStatus(project.captions.length
+      ? `Auto-captions done: ${project.captions.length} lines. Edit any line below.`
+      : 'No speech found in the timeline clips.', !project.captions.length, true);
+    renderAll(); syncPreview(true);
+    if (project.captions.length) seek(project.captions[0].start);
+  } catch (e) { setStatus(e.message, true, true); }
+  btn.disabled = false; btn.textContent = 'Auto-captions';
+}
+$('btn-auto-captions').addEventListener('click', runAutoCaptions);
+$('btn-captions').addEventListener('click', runAutoCaptions);
+$('btn-import-srt').addEventListener('click', async () => {
+  try {
+    const res = await window.catcap.captionsImportSrt();
+    if (!res.cues) return;
+    project.captions = res.cues.map((c) =>
+      ({ id: project.nextId++, start: c.start, end: c.end, text: c.text }));
+    setStatus(`Imported ${project.captions.length} caption lines.`, false, true);
+    renderAll(); syncPreview(true);
+  } catch (e) { setStatus(e.message, true, true); }
+});
+$('btn-export-srt').addEventListener('click', async () => {
+  if (!(project.captions || []).length) { setStatus('No captions to export.', true, true); return; }
+  try {
+    const res = await window.catcap.captionsExportSrt(project.captions);
+    if (res.saved) setStatus('Subtitles saved: ' + res.path, false, true);
+  } catch (e) { setStatus(e.message, true, true); }
+});
+$('cap-color').addEventListener('input', (e) => {
+  project.captionStyle.color = e.target.value; scheduleHistory(); renderPreviewTexts();
+});
+$('cap-highlight').addEventListener('input', (e) => {
+  project.captionStyle.highlightColor = e.target.value; scheduleHistory(); renderPreviewTexts();
+});
+$('cap-size').addEventListener('input', (e) => {
+  project.captionStyle.size = parseFloat(e.target.value); scheduleHistory(); renderPreviewTexts();
+});
+$('cap-word-highlight').addEventListener('change', (e) => {
+  project.captionStyle.wordHighlight = e.target.checked; scheduleHistory(); renderPreviewTexts();
+});
+$('btn-add-overlay').addEventListener('click', () => {
+  const c = selectedClip();
+  if (!c) { setStatus('Select a clip first — its media becomes the overlay.', true, true); return; }
+  project.overlays = project.overlays || [];
+  project.overlays.push({
+    id: project.nextId++, mediaId: c.mediaId,
+    start: Math.round(playhead * 10) / 10,
+    end: Math.round((playhead + 3) * 10) / 10,
+    scale: 0.32, position: 'BottomRight',
+    chromaKey: false, chromaColor: '#00ff00', trimStart: c.trimStart,
+  });
+  setStatus('Overlay added at playhead (export composites it; preview shows main track).', false, true);
+  renderAll();
+});
+
 function renderAll() {
   scheduleHistory();
   renderMediaBin();
   renderTimeline();
   renderProps();
+  renderCaptions();
+  renderOverlays();
   syncChoiceControls();
   setPlayIcon();
   paintAllSliders();
   updatePlayheadUI();
+  if (window.__catcapV041Render) window.__catcapV041Render();
+  if (window.__catcapV05Render) window.__catcapV05Render();
 }
 buildChoiceControls();
 
 // Demo state used only for the automated screenshot check.
 
-// ---------- v3: updates, settings, Catcap Pro ----------
+// ---------- updates, settings, Donate (Patreon) ----------
 let appInfoCache = null;
 let pendingUpdate = null;
-function isProUser() {
-  const key = localStorage.getItem('catcap-license-key') || '';
-  return window.CatcapPro && window.CatcapPro.isPro(key);
+let donateUrl = window.CatcapDonate.resolveDonateUrl();
+function refreshDonateUI() {
+  donateUrl = window.CatcapDonate.resolveDonateUrl(donateUrl);
+  $('btn-donate-patreon').disabled = false;
+  $('input-donate-url').value = donateUrl;
+  $('donate-url-text').textContent = donateUrl;
+  $('donate-status').textContent =
+    'Donations open our Patreon page in your browser.';
 }
-function refreshProUI() {
-  $('btn-pro').textContent = isProUser() ? 'Pro ✓' : 'Pro';
-  $('pro-status').textContent = isProUser()
-    ? 'Pro is active on this PC. Thank you for supporting Catcap!'
-    : 'You are on the free plan. Everything you already use stays free.';
+async function openDonateModal() {
+  refreshDonateUI();
+  $('donate-modal').classList.remove('hidden');
+  // Re-resolve from main in case settings changed; never blocks opening.
+  try {
+    const info = await window.catcap.appInfo();
+    if (info && info.donateUrl) { donateUrl = info.donateUrl; refreshDonateUI(); }
+  } catch (_) {}
 }
-function openProModal(message) {
-  refreshProUI();
-  if (message) $('pro-status').textContent = message;
-  $('pro-modal').classList.remove('hidden');
-}
-$('btn-pro').addEventListener('click', () => openProModal());
-$('btn-pro-close').addEventListener('click', () =>
-  $('pro-modal').classList.add('hidden'));
-$('pro-modal').addEventListener('mousedown', (e) => {
-  if (e.target === $('pro-modal')) $('pro-modal').classList.add('hidden');
+$('btn-donate').addEventListener('click', openDonateModal);
+$('btn-donate-close').addEventListener('click', () =>
+  $('donate-modal').classList.add('hidden'));
+$('donate-modal').addEventListener('mousedown', (e) => {
+  if (e.target === $('donate-modal')) $('donate-modal').classList.add('hidden');
 });
-$('btn-activate-pro').addEventListener('click', async () => {
-  const key = window.CatcapPro.normalizeKey($('input-license').value);
-  if (!window.CatcapPro.isValidKeyFormat(key)) {
-    $('pro-status').textContent =
-      'That key does not look right. It should look like CATCAP-PRO-XXXX-XXXX-XXXX.';
+$('btn-donate-patreon').addEventListener('click', async () => {
+  donateUrl = window.CatcapDonate.resolveDonateUrl(donateUrl);
+  try {
+    const res = await window.catcap.openExternal(donateUrl);
+    if (res && res.opened) {
+      $('donate-status').textContent = 'Opening Patreon in your browser…';
+    } else {
+      $('donate-status').textContent =
+        'Could not open the browser — use Copy link and paste it there.';
+      toast('Could not open Patreon. Copy the link instead.', true);
+    }
+  } catch (e) {
+    $('donate-status').textContent =
+      'Could not open the browser — use Copy link and paste it there.';
+  }
+});
+$('btn-donate-owner-toggle').addEventListener('click', () => {
+  const box = $('donate-owner-settings');
+  const open = box.classList.toggle('hidden') === false;
+  $('btn-donate-owner-toggle').setAttribute('aria-expanded', String(open));
+});
+$('btn-donate-copy').addEventListener('click', async () => {
+  donateUrl = window.CatcapDonate.resolveDonateUrl(donateUrl);
+  try { await window.catcap.copyText(donateUrl); }
+  catch (_) { try { await navigator.clipboard.writeText(donateUrl); } catch (__) {} }
+  $('donate-status').textContent = 'Patreon link copied: ' + donateUrl;
+  toast('Patreon link copied.');
+});
+$('btn-save-donate-url').addEventListener('click', async () => {
+  const url = window.CatcapDonate.normalizeDonateUrl(
+    $('input-donate-url').value);
+  if (url && !window.CatcapDonate.isValidDonateUrl(url)) {
+    $('donate-status').textContent =
+      'That does not look like a valid https:// link.';
     return;
   }
-  localStorage.setItem('catcap-license-key', key);
-  try { await window.catcap.setSettings({ licenseKey: key }); } catch (_) {}
-  refreshProUI();
-  toast('Catcap Pro activated. 4K export unlocked!');
+  try {
+    const res = await window.catcap.setSettings({ donateUrl: url });
+    if (res && res.error) { $('donate-status').textContent = res.error; return; }
+    donateUrl = (res && res.donateUrl) || url;
+    refreshDonateUI();
+    toast(url ? 'Patreon donate link saved.' : 'Donate link cleared.');
+  } catch (e) { toast('Could not save donate link: ' + e.message, true); }
 });
 
 function showUpdateModal(result) {
@@ -1182,12 +1404,13 @@ async function initV3() {
     appInfoCache = await window.catcap.appInfo();
     $('input-update-repo').value = appInfoCache.updateRepo || '';
     const settings = await window.catcap.getSettings();
-    if (settings && settings.licenseKey &&
-        !localStorage.getItem('catcap-license-key')) {
-      localStorage.setItem('catcap-license-key', settings.licenseKey);
-    }
-  } catch (_) {}
-  refreshProUI();
+    donateUrl = window.CatcapDonate.resolveDonateUrl(
+      settings && settings.donateUrl,
+      appInfoCache && appInfoCache.donateUrl);
+  } catch (_) {
+    donateUrl = window.CatcapDonate.resolveDonateUrl(donateUrl);
+  }
+  refreshDonateUI();
   // Quiet startup check: popup only when a newer release exists.
   setTimeout(() => checkForUpdates(false), 1200);
 }
@@ -1244,4 +1467,791 @@ window.__catcapDemo = function () {
   renderPreviewTexts();
 };
 
+window.__catcapDemoEffects = function () {
+  window.__catcapDemo();
+  const c1 = project.clips[0];
+  c1.filter = 'TealOrange';
+  Object.assign(c1.effects, { glitch: true, filmGrain: true, lightLeak: true });
+  c1.transitionToNext = 'WhipPan';
+  project.captions = [
+    { id: project.nextId++, start: 0.4, end: 2.6, text: 'Welcome to Catcap captions' },
+    { id: project.nextId++, start: 2.7, end: 4.6, text: 'Free forever, no watermark' },
+  ];
+  project.texts[0].animation = 'Pop';
+  playhead = 1.4;
+  renderAll();
+  renderPreviewTexts();
+};
+
 init();
+
+// ---------- v0.4.1: FCP-inspired workspace + MCP panel ----------
+// Browser tabs (Media / Effects / Titles / Captions / Index), Inspector
+// tabs (Video / Audio / Color), skimming, role lanes, viewer zoom,
+// audio meters, and the top-bar MCP button/panel. Original code;
+// Final Cut Pro / Dribbble were layout inspiration only (UI_RESEARCH.md).
+(function v041() {
+  // Move the existing captions box into the Browser Captions tab.
+  const capBox = document.querySelector('.captions-box');
+  const capSlot = $('captions-slot');
+  if (capBox && capSlot) capSlot.appendChild(capBox);
+
+  // --- Browser tabs ---
+  document.querySelectorAll('.browser-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.browser-tab').forEach((t) =>
+        t.classList.toggle('active', t === tab));
+      document.querySelectorAll('.browser-page').forEach((page) =>
+        page.classList.toggle('hidden',
+          page.dataset.browserPage !== tab.dataset.browserTab));
+    });
+  });
+  // --- Inspector tabs ---
+  document.querySelectorAll('.inspector-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.inspector-tab').forEach((t) =>
+        t.classList.toggle('active', t === tab));
+      const kind = tab.dataset.inspectorTab;
+      document.querySelectorAll('[data-inspector]').forEach((sec) => {
+        sec.classList.toggle('hidden', sec.dataset.inspector !== kind);
+      });
+    });
+  });
+
+  // Initial inspector filter: Video tab only.
+  document.querySelectorAll('[data-inspector]').forEach((sec) => {
+    sec.classList.toggle('hidden', sec.dataset.inspector !== 'video');
+  });
+
+  // --- Effects browser: searchable, click-to-apply presets ---
+  const EFFECT_PRESETS = [
+    { group: 'Grades', label: 'Teal & Orange', apply: (c) => { c.filter = 'TealOrange'; },
+      active: (c) => c.filter === 'TealOrange' },
+    { group: 'Grades', label: 'Cinematic', apply: (c) => { c.filter = 'Cinematic'; },
+      active: (c) => c.filter === 'Cinematic' },
+    { group: 'Grades', label: 'Faded Film', apply: (c) => { c.filter = 'FadedFilm'; },
+      active: (c) => c.filter === 'FadedFilm' },
+    { group: 'Grades', label: 'Vivid', apply: (c) => { c.filter = 'Vivid'; },
+      active: (c) => c.filter === 'Vivid' },
+    { group: 'Grades', label: 'Warm', apply: (c) => { c.filter = 'Warm'; },
+      active: (c) => c.filter === 'Warm' },
+    { group: 'Grades', label: 'Cool', apply: (c) => { c.filter = 'Cool'; },
+      active: (c) => c.filter === 'Cool' },
+    { group: 'Grades', label: 'Mono', apply: (c) => { c.filter = 'Mono'; },
+      active: (c) => c.filter === 'Mono' },
+    { group: 'Grades', label: 'Vintage', apply: (c) => { c.filter = 'Vintage'; },
+      active: (c) => c.filter === 'Vintage' },
+    { group: 'Grades', label: 'No grade', apply: (c) => { c.filter = 'None'; },
+      active: (c) => c.filter === 'None' },
+  ];
+  [['glitch', 'Glitch'], ['rgbSplit', 'RGB split'], ['filmGrain', 'Film grain'],
+   ['lightLeak', 'Light leak'], ['shake', 'Camera shake'],
+   ['zoomPunch', 'Zoom punch'], ['zoom', 'Slow zoom'], ['vignette', 'Vignette'],
+   ['sepia', 'Sepia'], ['invert', 'Invert'], ['pixelate', 'Pixelate'],
+   ['sharpen', 'Sharpen'], ['reverse', 'Reverse'], ['freeze', 'Freeze frame'],
+   ['bgBlur', 'Background blur fill'], ['smoothSlow', 'Smooth slow-mo'],
+   ['chromaKey', 'Chroma key (green screen)'],
+  ].forEach(([key, label]) => EFFECT_PRESETS.push({
+    group: 'Effects', label,
+    apply: (c) => { c.effects[key] = !c.effects[key]; },
+    active: (c) => Boolean(c.effects[key]),
+  }));
+  [['Fade', 'Fade'], ['WhipPan', 'Whip pan'], ['Zoom', 'Zoom'],
+   ['Glitch', 'Glitch cut'], ['DipWhite', 'Flash white'],
+   ['DipBlack', 'Dip to black'], ['Dissolve', 'Dissolve'],
+   ['SlideLeft', 'Slide left'], ['SlideRight', 'Slide right'],
+   ['Circle', 'Circle'], ['Radial', 'Radial'], ['Diagonal', 'Diagonal'],
+   ['None', 'Hard cut'],
+  ].forEach(([value, label]) => EFFECT_PRESETS.push({
+    group: 'Transitions', label,
+    apply: (c) => { c.transitionToNext = value; },
+    active: (c) => c.transitionToNext === value,
+  }));
+
+  function renderEffectsBrowser() {
+    const wrap = $('effects-browser');
+    if (!wrap) return;
+    const query = ($('effects-search').value || '').trim().toLowerCase();
+    const c = selectedClip();
+    wrap.innerHTML = '';
+    let lastGroup = null;
+    EFFECT_PRESETS.forEach((preset) => {
+      if (query && !(preset.label + ' ' + preset.group).toLowerCase().includes(query)) return;
+      if (preset.group !== lastGroup) {
+        lastGroup = preset.group;
+        const h = document.createElement('h3');
+        h.className = 'browser-group'; h.textContent = preset.group;
+        wrap.appendChild(h);
+      }
+      const b = document.createElement('button');
+      b.className = 'effect-card' + (c && preset.active(c) ? ' active' : '');
+      b.innerHTML = '<span class="effect-swatch"></span><span class="effect-label"></span>';
+      b.querySelector('.effect-label').textContent = preset.label;
+      b.title = c ? `Apply ${preset.label} to selected clip`
+                  : 'Select a clip first';
+      b.onclick = () => {
+        const clipNow = selectedClip();
+        if (!clipNow) { setStatus('Select a clip on the timeline first.', true, true); return; }
+        preset.apply(clipNow);
+        setStatus(`${preset.label} applied.`);
+        renderAll(); syncPreview(true);
+      };
+      wrap.appendChild(b);
+    });
+    if (!wrap.children.length) {
+      wrap.innerHTML = '<p class="muted small">No presets match your search.</p>';
+    }
+  }
+  $('effects-search').addEventListener('input', renderEffectsBrowser);
+
+  // --- Titles browser: one-click presets at the playhead ---
+  const TITLE_PRESETS = [
+    { label: 'Big title', text: 'Your Title', size: 0.11, position: 'Center',
+      color: '#ffffff', animation: 'Pop', dur: 3 },
+    { label: 'Lower third', text: 'Name — Title', size: 0.055, position: 'Bottom',
+      color: '#ffffff', animation: 'SlideUp', dur: 4 },
+    { label: 'Typewriter', text: 'Typing this out…', size: 0.06, position: 'Bottom',
+      color: '#ffd9a0', animation: 'Typewriter', dur: 4 },
+    { label: 'Fade quote', text: '“A quiet moment.”', size: 0.065, position: 'Center',
+      color: '#ffffff', animation: 'Fade', dur: 4 },
+    { label: 'Top banner', text: 'NEW VIDEO', size: 0.07, position: 'Top',
+      color: '#ffb020', animation: 'Pop', dur: 2.5 },
+    { label: 'End card', text: 'Thanks for watching!', size: 0.08, position: 'Center',
+      color: '#ffffff', animation: 'Fade', dur: 3.5 },
+  ];
+  function renderTitlesBrowser() {
+    const wrap = $('titles-browser');
+    wrap.innerHTML = '';
+    TITLE_PRESETS.forEach((preset) => {
+      const b = document.createElement('button');
+      b.className = 'title-card';
+      b.innerHTML = '<span class="title-preview"></span><span class="title-label"></span>';
+      const prev = b.querySelector('.title-preview');
+      prev.textContent = preset.text;
+      prev.style.color = preset.color;
+      b.querySelector('.title-label').textContent =
+        `${preset.label} · ${preset.animation}`;
+      b.onclick = () => {
+        const text = {
+          id: project.nextId++, text: preset.text,
+          start: Math.round(playhead * 10) / 10,
+          end: Math.round((playhead + preset.dur) * 10) / 10,
+          size: preset.size, color: preset.color,
+          position: preset.position, animation: preset.animation,
+        };
+        project.texts.push(text);
+        selectedTextId = text.id;
+        setStatus(`Title added: ${preset.label}. Edit it in the Inspector.`);
+        renderAll(); syncPreview(true);
+      };
+      wrap.appendChild(b);
+    });
+  }
+
+  // --- Timeline index + role lanes ---
+  function renderIndexAndLanes() {
+    const t = Math.max(total(), 0.001);
+    const starts = M.clipStarts(project);
+    const index = $('timeline-index');
+    index.innerHTML = '';
+    const addRow = (kind, label, time, onClick) => {
+      const b = document.createElement('button');
+      b.className = 'index-row role-' + kind;
+      b.innerHTML = '<span class="index-kind"></span><span class="index-label"></span>' +
+        `<span class="index-time">${M.fmtTime(time)}</span>`;
+      b.querySelector('.index-kind').textContent = kind;
+      b.querySelector('.index-label').textContent = label;
+      b.onclick = onClick;
+      index.appendChild(b);
+    };
+    project.clips.forEach((clip, i) => {
+      const media = M.mediaById(project, clip.mediaId);
+      addRow(media && media.kind === 'image' ? 'image' : 'video',
+        media ? media.name : 'Missing media', starts[i], () => {
+          selectedClipId = clip.id; selectedTextId = null;
+          renderAll(); seek(starts[i]);
+        });
+    });
+    project.texts.forEach((text) => addRow('title', text.text, text.start, () => {
+      selectedTextId = text.id; renderAll(); seek(text.start);
+    }));
+    (project.overlays || []).forEach((ov) => {
+      const media = M.mediaById(project, ov.mediaId);
+      addRow('overlay', media ? media.name : 'Overlay', ov.start,
+        () => seek(ov.start));
+    });
+    (project.captions || []).slice(0, 60).forEach((cap) =>
+      addRow('caption', cap.text, cap.start, () => seek(cap.start)));
+    if (!index.children.length) {
+      index.innerHTML = '<p class="muted small">Nothing on the timeline yet.</p>';
+    }
+    const lane = (id, items, kind) => {
+      const el = $(id);
+      if (!el) return;
+      el.innerHTML = '';
+      items.forEach((item) => {
+        const block = document.createElement('div');
+        block.className = 'role-block role-' + kind;
+        block.style.left = (item.start / t * 100) + '%';
+        block.style.width = (Math.max(0.05, item.end - item.start) / t * 100) + '%';
+        block.textContent = item.label;
+        block.title = item.label;
+        block.addEventListener('mousedown', (e) => {
+          e.stopPropagation(); seek(item.start);
+        });
+        el.appendChild(block);
+      });
+    };
+    lane('titles-lane', project.texts.map((x) =>
+      ({ start: x.start, end: x.end, label: x.text })), 'title');
+    lane('overlay-lane', (project.overlays || []).map((ov) => {
+      const media = M.mediaById(project, ov.mediaId);
+      return { start: ov.start, end: ov.end,
+               label: media ? media.name : 'Overlay' };
+    }), 'overlay');
+  }
+  window.__catcapV041Render = function () {
+    renderEffectsBrowser();
+    renderTitlesBrowser();
+    renderIndexAndLanes();
+  };
+
+  // --- Skimming: hover previews frame, playhead stays put ---
+  let skimRaf = null;
+  $('timeline').addEventListener('mousemove', (e) => {
+    if (playing || scrubbing || dragState || !total()) return;
+    const rect = $('timeline').getBoundingClientRect();
+    const frac = M.clamp((e.clientX - rect.left) / rect.width, 0, 1);
+    skimTime = frac * total();
+    const line = $('skim-line');
+    line.classList.remove('hidden');
+    line.style.left = (frac * 100) + '%';
+    if (!skimRaf) {
+      skimRaf = requestAnimationFrame(() => {
+        skimRaf = null;
+        if (skimTime !== null) syncPreview(true);
+      });
+    }
+  });
+  $('timeline').addEventListener('mouseleave', () => {
+    if (skimTime === null) return;
+    skimTime = null;
+    $('skim-line').classList.add('hidden');
+    currentClipIndex = -1;
+    syncPreview(true);
+  });
+
+  // --- Viewer zoom Fit / 100% ---
+  const setZoom = (full) => {
+    $('stage').classList.toggle('zoom-100', full);
+    $('btn-zoom-fit').classList.toggle('active', !full);
+    $('btn-zoom-100').classList.toggle('active', full);
+    renderPreviewTexts();
+  };
+  $('btn-zoom-fit').addEventListener('click', () => setZoom(false));
+  $('btn-zoom-100').addEventListener('click', () => setZoom(true));
+
+  // --- Audio meters (preview level from clip/music volume) ---
+  const meterBars = document.querySelectorAll('#audio-meters .meter-bar');
+  setInterval(() => {
+    let level = 0;
+    if (playing) {
+      const loc = M.locate(project, playhead);
+      const clipVol = loc ? M.clamp(loc.clip.volume, 0, 1) : 0;
+      const musicVol = project.musicMediaId
+        ? M.clamp(project.musicVolume, 0, 1) * 0.7 : 0;
+      const wobble = 0.72 + 0.28 * Math.sin(performance.now() / 90) *
+        Math.sin(performance.now() / 37);
+      level = M.clamp(Math.max(clipVol, musicVol) * wobble, 0, 1);
+    }
+    meterBars.forEach((bar, i) => {
+      bar.style.setProperty('--level',
+        (level * (i === 0 ? 1 : 0.86) * 100).toFixed(0) + '%');
+    });
+  }, 90);
+
+  // --- MCP button + panel (universal: any MCP client, not just Claude) ---
+  let mcpConfigText = '';
+  let mcpClientName = '';
+  function showMcpClient(client, tabsEl) {
+    mcpConfigText = client.config;
+    mcpClientName = client.name;
+    $('mcp-config').value = client.config;
+    $('mcp-where').textContent = client.where;
+    $('mcp-note').textContent = client.note || '';
+    $('btn-mcp-copy').textContent = 'Copy ' + client.name + ' config';
+    tabsEl.querySelectorAll('.mcp-client-tab').forEach((t) =>
+      t.classList.toggle('active', t.dataset.client === client.id));
+  }
+  async function openMcpModal() {
+    $('mcp-modal').classList.remove('hidden');
+    $('mcp-test-result').textContent = '';
+    try {
+      const info = await window.catcap.mcpInfo();
+      const clients = info.clients && info.clients.length
+        ? info.clients
+        : [{ id: 'generic', name: 'Any MCP client', where: '',
+             config: info.config, note: '' }];
+      const tabsEl = $('mcp-client-tabs');
+      tabsEl.innerHTML = '';
+      clients.forEach((client) => {
+        const tab = document.createElement('button');
+        tab.className = 'mcp-client-tab';
+        tab.dataset.client = client.id;
+        tab.setAttribute('role', 'tab');
+        tab.textContent = client.name;
+        tab.addEventListener('click', () => showMcpClient(client, tabsEl));
+        tabsEl.appendChild(tab);
+      });
+      showMcpClient(clients[0], tabsEl);
+      $('mcp-status').textContent = info.present
+        ? `MCP server ready · Catcap ${info.version} · ${info.tools.length} tools`
+        : 'MCP server file is missing from this install.';
+      $('mcp-status').classList.toggle('ok', info.present);
+      const tools = $('mcp-tools');
+      tools.innerHTML = '';
+      info.tools.forEach((name) => {
+        const chip = document.createElement('span');
+        chip.className = 'mcp-tool-chip';
+        chip.textContent = name;
+        tools.appendChild(chip);
+      });
+    } catch (e) {
+      $('mcp-status').textContent = 'Could not read MCP info: ' + e.message;
+    }
+  }
+  $('btn-mcp').addEventListener('click', openMcpModal);
+  $('btn-mcp-close').addEventListener('click', () =>
+    $('mcp-modal').classList.add('hidden'));
+  $('mcp-modal').addEventListener('mousedown', (e) => {
+    if (e.target === $('mcp-modal')) $('mcp-modal').classList.add('hidden');
+  });
+  $('btn-mcp-copy').addEventListener('click', async () => {
+    const text = mcpConfigText || $('mcp-config').value;
+    try { await window.catcap.copyText(text); }
+    catch (_) { try { await navigator.clipboard.writeText(text); } catch (__) {} }
+    toast('MCP config copied. Paste it into ' +
+      (mcpClientName || 'your AI app') + ', then restart that app.');
+    $('mcp-test-result').textContent =
+      (mcpClientName || 'MCP') + ' config copied to clipboard.';
+  });
+  $('btn-mcp-test').addEventListener('click', async () => {
+    const btn = $('btn-mcp-test');
+    btn.disabled = true; btn.textContent = 'Testing…';
+    try {
+      const res = await window.catcap.mcpTest();
+      $('mcp-test-result').textContent = res.ok
+        ? `MCP test passed — server answered with ${res.tools.length} tools: ${res.tools.join(', ')}`
+        : 'MCP test failed: ' + (res.error || 'unknown error');
+      if (res.ok) toast('MCP server is working.');
+    } catch (e) {
+      $('mcp-test-result').textContent = 'MCP test failed: ' + e.message;
+    }
+    btn.disabled = false; btn.textContent = 'Test MCP';
+  });
+
+  renderEffectsBrowser();
+  renderTitlesBrowser();
+  renderIndexAndLanes();
+})();
+
+// ---------- v0.5 creator tools ----------
+(function initV05() {
+  const F = window.CatcapFeatures;
+  let foundSilences = null;
+  let foundClipId = null;
+
+  function renderV05Props() {
+    const c = selectedClip();
+    const at = (c && c.audioTools) || {};
+    $('at-noise').checked = Boolean(at.noiseReduce);
+    $('at-voice').checked = Boolean(at.voiceEnhance);
+    $('at-normalize').checked = Boolean(at.normalize);
+    $('at-ducking').checked = Boolean(project.musicDucking);
+    $('prop-reframe').value = (c && c.reframe) || 'Fit';
+    $('lut-name').textContent = c && c.lutPath
+      ? 'LUT: ' + c.lutPath.split(/[\\/]/).pop() : 'No LUT applied.';
+    renderMarkers(); renderGraphics();
+  }
+  window.__catcapV05Render = renderV05Props;
+
+  [['at-noise', 'noiseReduce'], ['at-voice', 'voiceEnhance'],
+   ['at-normalize', 'normalize']].forEach(([id, key]) => {
+    $(id).addEventListener('change', (e) => {
+      const c = selectedClip(); if (!c) return;
+      c.audioTools = c.audioTools || {};
+      c.audioTools[key] = e.target.checked; afterEdit();
+    });
+  });
+  $('at-ducking').addEventListener('change', (e) => {
+    project.musicDucking = e.target.checked; scheduleHistory();
+    setStatus(project.musicDucking
+      ? 'Music will duck under the voice on export.' : 'Music ducking off.');
+  });
+  $('prop-reframe').addEventListener('change', (e) => {
+    const c = selectedClip(); if (!c) return;
+    c.reframe = e.target.value; afterEdit();
+  });
+  document.querySelectorAll('[data-ramp]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = project.clips.findIndex((c) => c.id === selectedClipId);
+      if (i < 0) { setStatus('Select a clip first.', true, true); return; }
+      const n = F.applySpeedRamp(project, i, btn.dataset.ramp);
+      if (!n) { setStatus('Clip is too short for a speed ramp (needs 0.9s+).', true, true); return; }
+      setStatus('Speed ramp applied: ' + btn.textContent + ' (' + n + ' segments). Undo with Ctrl+Z.', false, true);
+      renderAll(); syncPreview(true);
+    });
+  });
+  $('btn-lut').addEventListener('click', async () => {
+    const c = selectedClip(); if (!c) return;
+    try {
+      const res = await window.catcap.lutPick();
+      if (res.path) { c.lutPath = res.path; afterEdit(); renderV05Props();
+        setStatus('LUT applied to clip.', false, true); }
+    } catch (e) { setStatus(e.message, true, true); }
+  });
+  $('btn-lut-clear').addEventListener('click', () => {
+    const c = selectedClip(); if (!c) return;
+    c.lutPath = ''; afterEdit(); renderV05Props();
+  });
+
+  // Tools modal
+  $('btn-tools').addEventListener('click', () => {
+    renderMarkers(); renderGraphics();
+    $('tools-modal').classList.remove('hidden');
+  });
+  $('btn-tools-close').addEventListener('click', () =>
+    $('tools-modal').classList.add('hidden'));
+  $('tools-modal').addEventListener('mousedown', (e) => {
+    if (e.target === $('tools-modal')) $('tools-modal').classList.add('hidden');
+  });
+
+  // Silence removal: find (preview list) then apply.
+  $('btn-silence-find').addEventListener('click', async () => {
+    const c = selectedClip();
+    if (!c) { $('silence-result').textContent = 'Select a clip first.'; return; }
+    const media = M.mediaById(project, c.mediaId);
+    if (!media || !media.hasAudio) {
+      $('silence-result').textContent = 'Selected clip has no audio.'; return;
+    }
+    $('silence-result').textContent = 'Listening for silence…';
+    try {
+      const res = await window.catcap.silenceDetect(media.path,
+        parseFloat($('silence-db').value), parseFloat($('silence-min').value));
+      foundSilences = res.silences; foundClipId = c.id;
+      const inside = foundSilences.filter((x) =>
+        x.end > c.trimStart && x.start < c.trimEnd);
+      const keeps = F.keepRanges(foundSilences, c.trimStart, c.trimEnd);
+      $('silence-result').textContent = inside.length
+        ? `Found ${inside.length} silent part(s): ` +
+          inside.map((x) => M.fmtTime(Math.max(x.start, c.trimStart)) + '–' +
+            M.fmtTime(Math.min(x.end, c.trimEnd))).join(', ') +
+          `. Removing keeps ${keeps.length} part(s).`
+        : 'No silence found at these settings. Try a higher threshold (e.g. -30 dB).';
+      $('btn-silence-apply').disabled = !inside.length;
+    } catch (e) { $('silence-result').textContent = e.message; }
+  });
+  $('btn-silence-apply').addEventListener('click', () => {
+    const i = project.clips.findIndex((c) => c.id === foundClipId);
+    if (i < 0 || !foundSilences) return;
+    const n = F.applySilenceRemoval(project, i, foundSilences);
+    $('btn-silence-apply').disabled = true;
+    $('silence-result').textContent = n
+      ? `Silence removed — clip is now ${n} part(s). Undo with Ctrl+Z.`
+      : 'Nothing to remove.';
+    if (n) { renderAll(); syncPreview(true); }
+  });
+
+  // Templates
+  const tplWrap = $('template-buttons');
+  Object.entries(F.TEMPLATES).forEach(([key, tpl]) => {
+    const b = document.createElement('button');
+    b.className = 'btn btn-subtle'; b.textContent = tpl.name;
+    b.addEventListener('click', () => {
+      F.applyTemplate(project, key);
+      $('sel-aspect').value = project.aspect; applyAspect();
+      setStatus('Template applied: ' + tpl.name +
+        (tpl.captionHint ? '. Press Auto-captions for the caption track.' : ''),
+        false, true);
+      renderAll(); syncPreview(true);
+    });
+    tplWrap.appendChild(b);
+  });
+
+  // Graphics
+  document.querySelectorAll('[data-graphic]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      project.graphics = project.graphics || [];
+      const kind = btn.dataset.graphic;
+      project.graphics.push({
+        id: project.nextId++, kind,
+        text: kind === 'subscribe' ? 'SUBSCRIBE'
+          : kind === 'lowerThird' ? 'Your name' : '',
+        start: Math.round(playhead * 10) / 10,
+        end: Math.round((playhead + 4) * 10) / 10,
+      });
+      setStatus('Graphic added at playhead (shows on export).', false, true);
+      renderAll();
+    });
+  });
+  function renderGraphics() {
+    const list = $('graphic-list'); if (!list) return;
+    list.innerHTML = '';
+    (project.graphics || []).forEach((g, i) => {
+      const row = document.createElement('div'); row.className = 'graphic-row';
+      row.innerHTML = `<span></span><span class="muted small">${M.fmtTime(g.start)}–${M.fmtTime(g.end)}</span>` +
+        '<button class="cap-del" title="Delete graphic">×</button>';
+      row.querySelector('span').textContent =
+        g.kind + (g.text ? ': ' + g.text : '');
+      row.querySelector('.cap-del').onclick = () => {
+        project.graphics.splice(i, 1); renderAll();
+      };
+      list.appendChild(row);
+    });
+  }
+
+  // Markers / chapters / beats
+  function renderMarkers() {
+    const list = $('marker-list'); if (!list) return;
+    list.innerHTML = '';
+    const markers = [...(project.markers || [])]
+      .sort((a, b) => a.time - b.time);
+    if (!markers.length) {
+      list.innerHTML = '<p class="muted small">No markers yet.</p>'; return;
+    }
+    markers.forEach((m) => {
+      const row = document.createElement('div'); row.className = 'marker-row';
+      row.innerHTML = `<span>${M.fmtTime(m.time)}</span>` +
+        '<input type="text"><button class="cap-del" title="Delete marker">×</button>';
+      const input = row.querySelector('input');
+      input.value = m.label || '';
+      input.disabled = m.kind === 'beat';
+      input.addEventListener('input', () => { m.label = input.value; scheduleHistory(); });
+      row.querySelector('.cap-del').onclick = () => {
+        project.markers = project.markers.filter((x) => x.id !== m.id);
+        renderAll();
+      };
+      list.appendChild(row);
+    });
+  }
+  $('btn-marker-add').addEventListener('click', () => {
+    project.markers = project.markers || [];
+    project.markers.push({ id: project.nextId++, kind: 'chapter',
+      time: Math.round(playhead * 10) / 10,
+      label: 'Chapter ' + (project.markers.filter((m) => m.kind !== 'beat').length + 1) });
+    renderAll();
+  });
+  $('btn-chapters-copy').addEventListener('click', async () => {
+    const text = F.chaptersText(project.markers || []);
+    try { await window.catcap.copyText(text); } catch (_) {}
+    setStatus('YouTube chapters copied:\n' + text, false, true);
+  });
+  $('btn-beats').addEventListener('click', async () => {
+    const music = project.musicMediaId != null
+      ? M.mediaById(project, project.musicMediaId) : null;
+    const c = selectedClip();
+    const media = music || (c && M.mediaById(project, c.mediaId));
+    if (!media) { setStatus('Add music or select a clip first.', true, true); return; }
+    setStatus('Detecting beats…');
+    try {
+      const res = await window.catcap.beatsDetect(media.path);
+      project.markers = (project.markers || []).filter((m) => m.kind !== 'beat');
+      (res.beats || []).forEach((t) => project.markers.push(
+        { id: project.nextId++, kind: 'beat', time: t, label: 'Beat' }));
+      setStatus(`Found ${res.beats.length} beat marker(s). Playhead snapping uses them when Magnetic is on.`, false, true);
+      renderAll();
+    } catch (e) { setStatus(e.message, true, true); }
+  });
+
+  // Snapshot + GIF
+  $('btn-snapshot').addEventListener('click', async () => {
+    try {
+      const canvas = document.createElement('canvas');
+      const src = video.videoWidth ? video : null;
+      if (!src) { setStatus('Play or seek to a video frame first.', true, true); return; }
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0);
+      const res = await window.catcap.snapshotSave(canvas.toDataURL('image/png'));
+      if (res.saved) setStatus('Snapshot saved: ' + res.path, false, true);
+    } catch (e) { setStatus(e.message, true, true); }
+  });
+  $('btn-export-gif').addEventListener('click', async () => {
+    if (!project.clips.length) { setStatus('Add a clip first.', true, true); return; }
+    $('tools-modal').classList.add('hidden');
+    pause();
+    $('export-bar').classList.remove('hidden');
+    try {
+      const res = await window.catcap.exportStart(serializableProject(), 'gif');
+      setStatus(res.exported ? 'GIF exported: ' + res.path : 'GIF export cancelled.',
+        false, true);
+    } catch (e) { setStatus(e.message, true, true); }
+    $('export-bar').classList.add('hidden');
+  });
+
+  // Overlay keyframes-lite: add kf controls to each overlay row via title
+  // button injected after render (kept simple: one-click animate preset).
+  const origRenderOverlays = renderOverlays;
+  renderOverlays = function () {
+    origRenderOverlays();
+    document.querySelectorAll('#overlay-list .overlay-row').forEach((row, i) => {
+      const ov = (project.overlays || [])[i]; if (!ov) return;
+      const b = document.createElement('button');
+      b.className = 'btn btn-subtle';
+      b.textContent = ov.kf ? 'Keyframe: on' : 'Animate (keyframes)';
+      b.title = 'Scale + fade keyframes from start to end of the overlay';
+      b.onclick = () => {
+        ov.kf = ov.kf ? null : {
+          scaleFrom: (ov.scale || 0.32) * 0.6, scaleTo: ov.scale || 0.32,
+          opacityFrom: 0, opacityTo: 1,
+        };
+        renderAll();
+      };
+      row.appendChild(b);
+    });
+  };
+})();
+
+// ---------- v0.5 wedge: why people choose Catcap ----------
+(function initWedge() {
+  const F = window.CatcapFeatures;
+  let foundFillers = null;
+
+  $('btn-polish').addEventListener('click', () => {
+    if (!project.clips.length) {
+      $('polish-result').textContent = 'Add a clip first.'; return;
+    }
+    const done = F.polishProject(project);
+    $('polish-result').textContent = 'Polished: ' + done.join('; ') +
+      '. Undo with Ctrl+Z.';
+    renderAll(); syncPreview(true);
+  });
+
+  const capWrap = $('caption-preset-buttons');
+  Object.keys(F.CAPTION_PRESETS).forEach((name) => {
+    const b = document.createElement('button');
+    b.className = 'btn btn-subtle';
+    b.textContent = name.replace(/([A-Z])/g, ' $1').trim();
+    b.addEventListener('click', () => {
+      project.captionStyle = Object.assign({}, project.captionStyle,
+        F.CAPTION_PRESETS[name]);
+      setStatus('Caption style: ' + b.textContent +
+        ((project.captions || []).length ? '' : ' — run Auto-captions to see it.'),
+        false, true);
+      renderAll(); syncPreview(true);
+    });
+    capWrap.appendChild(b);
+  });
+
+  $('btn-filler-find').addEventListener('click', () => {
+    if (!(project.captions || []).length) {
+      $('filler-result').textContent =
+        'Run Auto-captions first — fillers are found in the transcript.';
+      return;
+    }
+    foundFillers = F.findFillers(project.captions);
+    $('filler-result').textContent = foundFillers.length
+      ? `Found ${foundFillers.length}: ` +
+        foundFillers.slice(0, 12).map((f) =>
+          `"${f.word}" ${M.fmtTime(f.start)}`).join(', ') +
+        (foundFillers.length > 12 ? '…' : '') +
+        '. Timing is estimated from the transcript — check the cuts.'
+      : 'No filler words found. Clean take!';
+    $('btn-filler-apply').disabled = !foundFillers.length;
+  });
+  $('btn-filler-apply').addEventListener('click', () => {
+    if (!foundFillers || !foundFillers.length) return;
+    const cut = F.cutTimelineRanges(project, foundFillers, M);
+    $('btn-filler-apply').disabled = true;
+    $('filler-result').textContent = cut
+      ? 'Fillers cut. Undo with Ctrl+Z if a cut feels tight.'
+      : 'Nothing cut.';
+    if (cut) { renderAll(); syncPreview(true); }
+  });
+  $('btn-punchins').addEventListener('click', () => {
+    if (!(project.captions || []).length) {
+      $('filler-result').textContent =
+        'Run Auto-captions first — punch-ins land on speech boundaries.';
+      return;
+    }
+    const n = F.applyPunchIns(project, M);
+    $('filler-result').textContent =
+      `Punch-in zooms added (${n} cut(s), alternating segments). Undo with Ctrl+Z.`;
+    renderAll(); syncPreview(true);
+  });
+
+  const presetWrap = $('export-preset-buttons');
+  Object.entries(F.EXPORT_PRESETS).forEach(([key, preset]) => {
+    const b = document.createElement('button');
+    b.className = 'btn btn-subtle'; b.textContent = preset.name;
+    b.addEventListener('click', () => {
+      project.aspect = preset.aspect;
+      project.exportLongSide = preset.longSide;
+      $('sel-aspect').value = preset.aspect;
+      $('sel-quality').value = String(Math.min(2160, preset.longSide));
+      applyAspect(); renderAll();
+      setStatus('Export preset set: ' + preset.name + '. Press Export.',
+        false, true);
+    });
+    presetWrap.appendChild(b);
+  });
+
+  async function runBatch(kind) {
+    if (!project.clips.length) { setStatus('Add a clip first.', true, true); return; }
+    $('tools-modal').classList.add('hidden');
+    pause();
+    $('export-bar').classList.remove('hidden');
+    try {
+      const res = kind === 'shorts'
+        ? await window.catcap.exportShorts(serializableProject())
+        : await window.catcap.exportBatch(serializableProject());
+      setStatus(res.exported
+        ? `Exported ${res.outputs.length} file(s):\n` + res.outputs.join('\n')
+        : 'Export cancelled.', false, true);
+    } catch (e) { setStatus(e.message, true, true); }
+    $('export-bar').classList.add('hidden');
+  }
+  $('btn-export-batch').addEventListener('click', () => runBatch('batch'));
+  $('btn-export-shorts').addEventListener('click', () => runBatch('shorts'));
+
+  $('btn-thumbnail').addEventListener('click', async () => {
+    try {
+      if (!video.videoWidth) {
+        setStatus('Seek to a good frame first.', true, true); return;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = 1280; canvas.height = 720;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, 1280, 720);
+      const text = ($('thumb-text').value || 'WATCH THIS').toUpperCase();
+      ctx.font = '900 110px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 16; ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+      ctx.strokeText(text, 640, 640, 1200);
+      ctx.fillStyle = '#ffb020';
+      ctx.fillText(text, 640, 640, 1200);
+      const res = await window.catcap.snapshotSave(canvas.toDataURL('image/png'));
+      if (res.saved) setStatus('Thumbnail saved: ' + res.path, false, true);
+    } catch (e) { setStatus(e.message, true, true); }
+  });
+
+  // First-run welcome (once; sample project = Shorts template scaffold).
+  function showWelcome() { $('welcome-modal').classList.remove('hidden'); }
+  window.__catcapShowWelcome = showWelcome;
+  function closeWelcome() {
+    $('welcome-modal').classList.add('hidden');
+    try { localStorage.setItem('catcap-welcomed', '1'); } catch (_) {}
+  }
+  $('btn-welcome-start').addEventListener('click', closeWelcome);
+  $('btn-welcome-sample').addEventListener('click', () => {
+    F.applyTemplate(project, 'ShortsHook');
+    project.name = 'Sample Short';
+    $('sel-aspect').value = project.aspect; applyAspect();
+    closeWelcome(); renderAll(); syncPreview(true);
+    setStatus('Sample project loaded. Import your video, run Auto-captions, press Polish, export.', false, true);
+  });
+  try {
+    if (!localStorage.getItem('catcap-welcomed')) {
+      setTimeout(showWelcome, 600);
+    }
+  } catch (_) {}
+})();
