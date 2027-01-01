@@ -28,14 +28,41 @@ function toolPaths() {
 }
 
 function loadProject(projectPath) {
-  const project = JSON.parse(fs.readFileSync(projectPath, 'utf8'));
-  return Object.assign(model.newProject(), project);
+  if (!projectPath || typeof projectPath !== 'string') {
+    throw new Error('projectPath is required.');
+  }
+  let raw;
+  try { raw = fs.readFileSync(projectPath, 'utf8').replace(/^\uFEFF/, ''); }
+  catch (e) { throw new Error(`Project file not found: ${projectPath}`); }
+  let parsed;
+  try { parsed = JSON.parse(raw); }
+  catch (_) { throw new Error('Project file is not valid JSON.'); }
+  if (!parsed || typeof parsed !== 'object' ||
+      !Array.isArray(parsed.media) || !Array.isArray(parsed.clips)) {
+    throw new Error('That file is not a Catcap project.');
+  }
+  const project = Object.assign(model.newProject(), parsed);
+  ['texts','captions','overlays','markers','graphics','audioTracks']
+    .forEach((k) => { if (!Array.isArray(project[k])) project[k] = []; });
+  let maxId = 0;
+  [...project.media, ...project.clips, ...project.texts, ...project.overlays]
+    .forEach((x) => { if (x && Number.isFinite(x.id)) maxId = Math.max(maxId, x.id); });
+  if (!Number.isFinite(project.nextId) || project.nextId <= maxId) {
+    project.nextId = maxId + 1;
+  }
+  if (![720,1080,1440,1920,2160].includes(project.exportLongSide)) {
+    project.exportLongSide = 1080;
+  }
+  return project;
 }
+const numArg = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
 function saveProject(projectPath, project) {
   const copy = JSON.parse(JSON.stringify(project));
   copy.media.forEach((m) => { delete m.thumbnail; delete m.url; });
   fs.mkdirSync(path.dirname(path.resolve(projectPath)), { recursive: true });
-  fs.writeFileSync(projectPath, JSON.stringify(copy, null, 2));
+  const tmp = projectPath + '.tmp-' + process.pid;
+  fs.writeFileSync(tmp, JSON.stringify(copy, null, 2));
+  fs.renameSync(tmp, projectPath);
   return copy;
 }
 function summarize(project) {
@@ -89,13 +116,18 @@ const tools = {
       }
       project.aspect = aspect;
     }
-    if (exportLongSide) project.exportLongSide = exportLongSide;
-    if (projectPath) saveProject(projectPath, project);
+    if (exportLongSide) project.exportLongSide = [720,1080,1440,1920,2160].includes(Number(exportLongSide)) ? Number(exportLongSide) : 1080;
+    if (projectPath) {
+      if (fs.existsSync(projectPath)) {
+        throw new Error('File already exists; refusing to overwrite: ' + projectPath);
+      }
+      saveProject(projectPath, project);
+    }
     return { projectPath: projectPath || null, project: summarize(project) };
   },
 
   async add_clip({ projectPath, mediaPath, trimStart, trimEnd, speed, volume,
-                   filter, position }) {
+                   filter, position, track, start }) {
     const { ffprobe } = toolPaths();
     if (!ffprobe) throw new Error('ffprobe not found. Set FFPROBE_PATH.');
     const project = loadProject(projectPath);
@@ -103,15 +135,35 @@ const tools = {
     media.id = project.nextId++;
     project.media.push(media);
     if (media.kind === 'audio') {
+      if (track && track >= 2) {
+        project.audioTracks = project.audioTracks || [];
+        const at = { id: project.nextId++, mediaId: media.id,
+          track: Math.min(5, track), start: start ?? 0,
+          end: (start ?? 0) + Math.min(media.duration || 3, 30),
+          trimStart: trimStart ?? 0, volume: volume ?? 0.8 };
+        project.audioTracks.push(at);
+        saveProject(projectPath, project);
+        return { addedAs: 'audioTrack', audioTrack: at, media, project: summarize(project) };
+      }
       project.musicMediaId = media.id;
       saveProject(projectPath, project);
       return { addedAs: 'music', media, project: summarize(project) };
     }
+    if (track && track >= 2) {
+      project.overlays = project.overlays || [];
+      const ov = { id: project.nextId++, mediaId: media.id, track: Math.min(5, track),
+        start: start ?? 0, end: (start ?? 0) + Math.min(media.duration || 3, 10),
+        trimStart: trimStart ?? 0, position: 'BottomRight', scale: 0.32,
+        chromaKey: false, chromaColor: '#00ff00' };
+      project.overlays.push(ov);
+      saveProject(projectPath, project);
+      return { addedAs: 'overlay', overlay: ov, media, project: summarize(project) };
+    }
     const clip = model.newClip(project.nextId++, media);
-    if (trimStart != null) clip.trimStart = trimStart;
-    if (trimEnd != null) clip.trimEnd = trimEnd;
+    if (trimStart != null) clip.trimStart = Math.max(0, numArg(trimStart, 0));
+    if (trimEnd != null) clip.trimEnd = Math.max(clip.trimStart + 0.1, numArg(trimEnd, clip.trimEnd));
     if (speed != null) clip.speed = model.clamp(speed, 0.5, 2);
-    if (volume != null) clip.volume = volume;
+    if (volume != null) clip.volume = model.clamp(numArg(volume, 1), 0, 2);
     if (filter) clip.filter = filter;
     if (position != null && position >= 0 && position <= project.clips.length) {
       project.clips.splice(position, 0, clip);
@@ -133,12 +185,17 @@ const tools = {
 
   async add_captions({ projectPath, captions, srt, style }) {
     const project = loadProject(projectPath);
+    if (!srt && !Array.isArray(captions)) {
+      throw new Error('Provide captions array or srt text.');
+    }
     let cues = [];
     if (srt) cues = model.parseSrt(srt);
-    else if (Array.isArray(captions)) {
-      cues = captions.map((c) => ({ start: c.start || 0,
-        end: c.end || (c.start || 0) + 2, text: String(c.text || '') }))
-        .filter((c) => c.text);
+    else {
+      cues = captions.filter((c) => c && typeof c === 'object')
+        .map((c) => ({ start: Math.max(0, numArg(c.start, 0)),
+          end: Math.max(0.1, numArg(c.end, numArg(c.start, 0) + 2)),
+          text: String(c.text || '') }))
+        .filter((c) => c.text && c.end > c.start);
     }
     project.captions = cues.map((c) => ({ id: project.nextId++, ...c }));
     if (style) {
@@ -189,11 +246,12 @@ const tools = {
   },
 
   async add_overlay({ projectPath, mediaPath, start, end, scale, position,
-                      chromaKey, chromaColor }) {
+                      chromaKey, chromaColor, track }) {
     const { ffprobe } = toolPaths();
     if (!ffprobe) throw new Error('ffprobe not found. Set FFPROBE_PATH.');
     const project = loadProject(projectPath);
     const media = await exporter.probe(ffprobe, mediaPath);
+    if (media.kind === 'audio') throw new Error('Overlay needs video/image; use add_clip with track for audio.');
     media.id = project.nextId++;
     project.media.push(media);
     project.overlays = project.overlays || [];
@@ -204,7 +262,7 @@ const tools = {
       position: ['BottomRight', 'BottomLeft', 'TopRight', 'TopLeft', 'Center']
         .includes(position) ? position : 'BottomRight',
       chromaKey: Boolean(chromaKey), chromaColor: chromaColor || '#00ff00',
-      trimStart: 0,
+      trimStart: 0, track: Math.max(2, Math.min(5, track || 2)),
     };
     project.overlays.push(overlay);
     saveProject(projectPath, project);
@@ -242,7 +300,7 @@ const tools = {
     if (contrast != null) clip.contrast = contrast;
     if (saturation != null) clip.saturation = saturation;
     if (speed != null) clip.speed = model.clamp(speed, 0.5, 2);
-    if (volume != null) clip.volume = volume;
+    if (volume != null) clip.volume = model.clamp(numArg(volume, 1), 0, 2);
     if (reframe) clip.reframe = reframe;
     if (lutPath != null) clip.lutPath = lutPath;
     if (audioTools) clip.audioTools = Object.assign(
@@ -261,15 +319,15 @@ const tools = {
     if (!clip) throw new Error('Clip not found');
     const media = model.mediaById(project, clip.mediaId);
     if (!media || !media.hasAudio) throw new Error('Clip has no audio');
-    const db = Math.min(-10, Math.max(-60, thresholdDb ?? -35));
-    const dur = Math.min(5, Math.max(0.1, minDuration ?? 0.5));
+    const db = Math.min(-10, Math.max(-60, numArg(thresholdDb, -35)));
+    const dur = Math.min(5, Math.max(0.1, numArg(minDuration, 0.5)));
     const stderr = await new Promise((resolve, reject) => {
       execFile(ffmpeg, ['-v', 'info', '-i', media.path,
         '-af', `silencedetect=noise=${db}dB:d=${dur}`, '-f', 'null', '-'],
         { maxBuffer: 16 * 1024 * 1024 },
-        (err, stdout, errOut) => err && !errOut ? reject(err) : resolve(errOut));
+        (err, stdout, errOut) => err ? reject(new Error('Silence detection failed: ' + String(errOut || err.message).slice(-300))) : resolve(errOut));
     });
-    const silences = features.parseSilencedetect(stderr);
+    const silences = features.parseSilencedetect(stderr, media.duration);
     const parts = features.applySilenceRemoval(project, idx, silences);
     saveProject(projectPath, project);
     return { silencesFound: silences.length, partsKept: parts,
@@ -374,7 +432,8 @@ const toolDefinitions = [
       projectPath: { type: 'string' }, mediaPath: { type: 'string' },
       trimStart: { type: 'number' }, trimEnd: { type: 'number' },
       speed: { type: 'number' }, volume: { type: 'number' },
-      filter: { type: 'string' }, position: { type: 'number' } } } },
+      filter: { type: 'string' }, position: { type: 'number' },
+      track: { type: 'number', description: '2+ = overlay video track / audio track' }, start: { type: 'number' } } } },
   { name: 'add_text_overlay', description: 'Add a timed text overlay.',
     inputSchema: { type: 'object', required: ['projectPath', 'text'], properties: {
       projectPath: { type: 'string' }, text: { type: 'string' },
@@ -406,7 +465,7 @@ const toolDefinitions = [
       scale: { type: 'number' },
       position: { type: 'string',
         enum: ['BottomRight', 'BottomLeft', 'TopRight', 'TopLeft', 'Center'] },
-      chromaKey: { type: 'boolean' }, chromaColor: { type: 'string' } } } },
+      chromaKey: { type: 'boolean' }, chromaColor: { type: 'string' }, track: { type: 'number' } } } },
   { name: 'set_clip_effects', description: 'Set filter/effects/transition/adjustments on a clip.',
     inputSchema: { type: 'object', required: ['projectPath'], properties: {
       projectPath: { type: 'string' }, clipId: { type: 'number' },
@@ -416,7 +475,7 @@ const toolDefinitions = [
         enum: ['None', 'Fade', 'SlideLeft', 'SlideRight', 'SlideUp', 'SlideDown',
           'Circle', 'CircleClose', 'WhipPan', 'WhipPanRight', 'Zoom', 'Glitch',
           'DipBlack', 'DipWhite', 'WipeLeft', 'WipeRight', 'Dissolve',
-          'Radial', 'Diagonal'] },
+          'Radial', 'Diagonal', 'BlurDissolve', 'DreamyGlow', 'FilmBurn', 'SplitScreen', 'Kaleidoscope', 'SlideDiagonal', 'WipeCircle', 'PixelBlocks', 'WhipUp', 'WhipDown', 'RevealLeft', 'RevealRight', 'CoverUp', 'CoverDown', 'SliceH', 'SliceV', 'Squeeze', 'WipeUp', 'WipeDown', 'CornerWipe', 'DoorOpen', 'CurtainClose', 'WindLeft', 'WindRight', 'FastFade', 'SlowFade'] },
       transitionDuration: { type: 'number' },
       brightness: { type: 'number' }, contrast: { type: 'number' },
       saturation: { type: 'number' }, speed: { type: 'number' },

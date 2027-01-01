@@ -8,8 +8,9 @@ const readline = require('readline');
 const { tools, toolDefinitions } = require('./tools');
 const pkg = require('../package.json');
 
+process.stdout.on('error', () => process.exit(0));
 function send(obj) {
-  process.stdout.write(JSON.stringify(obj) + '\n');
+  try { process.stdout.write(JSON.stringify(obj) + '\n'); } catch (_) {}
 }
 function result(id, value) { send({ jsonrpc: '2.0', id, result: value }); }
 function error(id, code, message) {

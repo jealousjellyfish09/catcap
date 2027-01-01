@@ -57,7 +57,7 @@ AI app**: Claude, Cursor, VS Code, Windsurf, and any other MCP client
 can all use it. The only difference between clients is where the config
 goes and, for VS Code, the top-level key name.
 
-After installing Catcap with `Catcap-Setup-0.5.0.exe`, the server lives
+After installing Catcap with `Catcap-Setup-0.6.0.exe`, the server lives
 at `%LOCALAPPDATA%\Programs\Catcap\resources\app\mcp\server.js`
 (replace `YourName` below with your Windows username). On Mac the path
 is `/Applications/Catcap.app/Contents/Resources/app/mcp/server.js` —
