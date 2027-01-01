@@ -13,14 +13,14 @@ bash scripts/package-windows.sh   # Windows release zip (bundles FFmpeg)
 
 ## Ground rules
 
-- Keep the free editor fully free: no watermarks, no gating existing
-  features behind Pro. New Pro features go through `src/pro.js`.
+- Keep Catcap fully free: no watermarks, no paywall, no Pro tier.
+  Funding is optional donations only (Donate button / Patreon).
 - No code, assets or branding from other video editors. Original only.
 - FFmpeg binaries are never committed; the packaging script fetches the
   pinned, checksum-verified build.
 - Renderer stays sandboxed (`contextIsolation`, no `nodeIntegration`);
   new capabilities go through `preload.js` IPC.
-- Add/extend tests in `test/` for model, history, update or MCP changes.
+- Add/extend tests in `test/` for model, history, update, donate or MCP changes.
 
 ## Releases
 

@@ -1,28 +1,80 @@
 <p align="center">
-  <img src="assets/icon.png" alt="Catcap logo" width="128">
+  <img src="assets/lockup.png" alt="Catcap by Onik" width="520">
 </p>
-
-<h1 align="center">Catcap</h1>
-<p align="center"><b>A friendly desktop video editor for Windows.</b><br>
-Import → timeline → trim/split → text, filters, transitions → export MP4.<br>
-Free core editor, no watermark. Ever.</p>
+<p align="center"><b>The free-forever video editor with offline auto-captions (Windows + Mac).</b><br>
+Captions, silence/filler removal, one-click Polish, effects, templates,
+4K export — no paywall, no watermark, no account, no upload.<br>
+Plus MCP: let Claude, Cursor, VS Code, Windsurf or any AI edit for you.</p>
 
 <p align="center">
-  <img src="screenshot-pro-ui.png" alt="Catcap editor" width="860">
+  <img src="screenshot-v041-workspace.png" alt="Catcap editor" width="860">
 </p>
 
 ## Download
 
-Grab the latest `Catcap-Electron-Windows.zip` from
-[Releases](https://github.com/jealousjellyfish09/catcap/releases), unzip it,
-and run `Catcap.exe`. No install, no first-run download — **FFmpeg is
-bundled** in the package (`resources/ffmpeg/`), so Catcap works offline
-from the first launch. The exe is unsigned, so Windows SmartScreen may warn
-once (*More info → Run anyway*).
+Download **`Catcap-Setup-0.5.0.exe`** from
+[Releases](https://github.com/jealousjellyfish09/catcap/releases) and
+install it like any Windows app (Start Menu + Desktop shortcut,
+uninstaller included, per-user install — no admin needed). A portable
+`Catcap-Electron-Windows.zip` is also attached. **FFmpeg and the
+whisper.cpp auto-captions engine are bundled**, so Catcap works offline
+from the first launch. The installer is unsigned, so Windows SmartScreen
+may warn once (*More info → Run anyway*).
+
+**Mac (Apple Silicon):** download `Catcap-Mac-0.5.0.zip` from Releases,
+drag `Catcap.app` to Applications, then right-click → Open on first
+launch (unsigned, donation-funded — see README-MAC.txt in the zip).
+FFmpeg and the captions model are bundled; Intel Macs not yet.
 
 When a new version is released on GitHub, Catcap shows an update popup on
 startup with the release notes and a download button. You can also check
 any time with the update button in the top bar.
+
+## Why Catcap?
+
+Other editors moved auto-captions behind Pro, watermark free exports, or
+want a subscription and your footage in their cloud. Catcap's captions
+run offline on your PC, everything (4K included) is free forever, and
+optional Patreon donations keep it alive. Full honest comparison in
+[POSITIONING.md](POSITIONING.md).
+
+| | Catcap | CapCut | Clipchamp | Filmora | Premiere |
+|---|---|---|---|---|---|
+| Price | Free (donations) | Pro ~$19.99/mo for captions etc. | Free tier + Microsoft 365 | Paid | Subscription |
+| Auto-captions | Free, offline | Pro | Free (cloud) | Paid tiers | Included |
+| Watermark / 4K | Never / free | Pro assets / Pro | No / paid | Free tier / paid | No / included |
+| Account + upload | None | Yes | Yes | Yes | Yes |
+| AI editing via MCP | **Any client** | No | No | No | No |
+
+## What's new in 0.5.0
+
+- **Creator Tools** (top bar): one-click **Polish**, viral caption styles
+  (Bold Pop, Karaoke Highlight, Minimal Clean, Neon Glow, Typewriter),
+  **filler-word cutting**, auto punch-in zooms, silence removal with
+  preview, templates, graphic overlays, markers + YouTube chapters,
+  beat detection, export presets, batch export, long-video → Shorts,
+  thumbnail maker, snapshot PNG, GIF export.
+- **Audio tools**: noise reduction, voice enhance, loudness normalize,
+  music ducking. **Speed ramp** presets. **Auto-reframe** crop.
+  **LUT (.cube) import**. Overlay scale/opacity **keyframes**.
+- **Welcome screen** + sample project. MCP grew to 18 tools
+  (`remove_silence`, `apply_template`, `apply_speed_ramp`, `add_marker`,
+  `add_graphic`, `polish_project`, `set_caption_style`, GIF export).
+
+## What's new in 0.4.1
+
+- **Donate fixed**: the Patreon button is enabled out of the box and
+  opens https://www.patreon.com/cw/jealousjellyfish09 (with a Copy-link
+  fallback). A v0.4.0 bug left it disabled after autosave recovery.
+- **MCP button** in the top bar: server status, tool list, copy-ready
+  config for any MCP client (Claude, Cursor, VS Code, Windsurf, generic),
+  and a one-click **Test MCP** check.
+- **Final Cut Pro-inspired workspace** (see UI_RESEARCH.md): Browser
+  tabs (Media / Effects / Titles / Captions / Index), searchable
+  effects browser, title presets, timeline index, Inspector tabs
+  (Video / Audio / Color), hover **skimming**, **Magnetic** timeline
+  toggle, role-colored clips with title/overlay/music lanes, viewer
+  Fit/100% zoom, and preview audio meters.
 
 ## Features
 
@@ -30,28 +82,44 @@ any time with the update button in the top bar.
   volume, audio fades), image clips, text overlays, background music
 - **Timeline**: drag to reorder, drag edges to trim, split at playhead,
   zoom (Ctrl+wheel), playhead snapping, transition markers, music lane
-- **Per-clip**: trim, speed 0.5–2x, volume, audio fades,
-  brightness/contrast/saturation, filter presets (Vivid, Warm, Cool, Mono,
-  Vintage), effects (blur, sharpen, sepia, invert, pixelate, vignette,
-  slow zoom), transitions (Fade, Slide, Circle)
-- **Text overlays** with timing, size, color, position
+- **Auto-captions, free and offline** (bundled whisper.cpp): one click
+  transcribes your timeline, edit every line, word-highlight preview,
+  styled burn-in, SRT import/export
+- **Effects pack**: glitch, RGB split, film grain, light leak, camera
+  shake, zoom punch, reverse, freeze frame, chroma key (green screen),
+  background-blur fill for vertical video, smooth slow-mo, blur, sharpen,
+  sepia, invert, pixelate, vignette, slow zoom
+- **Cinematic grades**: Teal & Orange, Cinematic, Faded Film, Vivid,
+  Warm, Cool, Mono, Vintage + brightness/contrast/saturation sliders
+- **Transitions**: Fade, Whip pan, Zoom, Glitch, Flash/Dip, Wipe,
+  Dissolve, Slide, Circle, Radial, Diagonal
+- **Text overlays** with timing, size, color, position and animation
+  (Typewriter, Fade, Pop, Slide-up)
+- **Overlay / picture-in-picture track** with optional chroma key
+- **Per-clip**: trim, speed 0.5–2x, volume, audio fades
 - **Undo/redo, keyboard shortcuts** (Space, S, Delete, Ctrl+Z/S/O/I…),
   autosave recovery, toast notifications
-- **Export** MP4 H.264 + AAC at 720p / 1080p free, **2160p (4K) with
-  Catcap Pro**; 16:9, 9:16 and 1:1 formats; progress bar + cancel
+- **Export** MP4 H.264 + AAC at 720p / 1080p / **2160p (4K)** — all
+  free; 16:9, 9:16 and 1:1 formats; progress bar + cancel
 - **Project save/load** as JSON; startup log (`catcap-log.txt`) so failures
   are never silent
 
-## Catcap Pro
+## Free forever, donations welcome
 
-The core editor is free. Pro unlocks 4K export today, with batch export,
-templates and AI tools planned. See [MONETIZATION.md](MONETIZATION.md).
+Catcap has no Pro tier, no paywall and no watermark — everything,
+including 4K export, is free for everyone. It is built by a student;
+if it helps you, the **Donate** button in the app opens our Patreon
+page: https://www.patreon.com/cw/jealousjellyfish09 See [MONETIZATION.md](MONETIZATION.md) for why Patreon (it can
+pay creators in Bangladesh; Paytm/PayPal/Ko-fi/Buy Me a Coffee cannot).
 
 ## MCP server (AI agents)
 
-Catcap ships an [MCP](https://modelcontextprotocol.io) server so AI tools
-(Muse, Muse, Cursor, …) can create projects, add clips/text and
-export videos programmatically. See [mcp/README.md](mcp/README.md).
+Catcap ships an [MCP](https://modelcontextprotocol.io) server so **any AI
+app that supports MCP** — Claude, Cursor, VS Code, Windsurf, and others —
+can create projects, add clips/text and export videos programmatically.
+Click the **MCP** button in Catcap's top bar, pick your AI app, copy its
+config, and run the live test.
+See [mcp/README.md](mcp/README.md).
 
 ```sh
 node mcp/server.js   # stdio MCP server, zero dependencies
@@ -63,13 +131,14 @@ node mcp/server.js   # stdio MCP server, zero dependencies
 npm test                    # unit + MCP + update tests
 node scripts/self-test.js   # headless export test (ffmpeg on PATH)
 electron .                  # run the app (Electron binary required)
-bash scripts/package-windows.sh   # build the Windows zip (bundles FFmpeg)
+bash scripts/package-windows.sh   # build the Windows zip (bundles FFmpeg + whisper)
+bash scripts/build-installer.sh   # build Catcap-Setup-<version>.exe (NSIS)
 ```
 
 Layout: `main.js` (main process), `preload.js` (safe IPC bridge),
 `renderer/` (UI), `src/model.js` (timeline math + export graph),
 `src/exporter.js` (probe/thumbnail/export), `src/update.js` (GitHub
-Releases update checker), `src/pro.js` (Pro feature flag),
+Releases update checker), `src/donate.js` (donate URL validation),
 `src/ffmpeg-setup.js` (FFmpeg lookup + download fallback), `mcp/` (MCP
 server). Bundled FFmpeg binaries are fetched by the packaging script and
 are **not** committed to git.

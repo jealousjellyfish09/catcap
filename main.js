@@ -1,21 +1,27 @@
 // Catcap main process. Original code; no third-party app code or assets.
 'use strict';
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, shell } = require('electron');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const exporter = require('./src/exporter');
 const ffmpegSetup = require('./src/ffmpeg-setup');
 const updateChecker = require('./src/update');
-const pro = require('./src/pro');
+const donate = require('./src/donate');
+const captionsEngine = require('./src/captions');
+const model = require('./src/model');
+const { mcpClients } = require('./src/mcp-clients');
+const features = require('./src/features');
 const pkg = require('./package.json');
 
 // ---------- startup logging (failures must never be silent) ----------
 const exeDir = path.dirname(process.execPath);
 let logFile = null;
 function initLog() {
-  const candidates = [exeDir];
+  const candidates = process.platform === 'darwin' ? [] : [exeDir];
   try { candidates.push(app.getPath('userData')); } catch (_) {}
+  if (process.platform === 'darwin') candidates.push(exeDir);
   for (const dir of candidates) {
     try {
       fs.mkdirSync(dir, { recursive: true });
@@ -57,7 +63,7 @@ function toolDirs() {
   return dirs;
 }
 
-// ---------- settings (update repo, skipped version, Pro license) ----------
+// ---------- settings (update repo, skipped version, donate URL) ----------
 function settingsFile() {
   try { return path.join(app.getPath('userData'), 'catcap-settings.json'); }
   catch (_) { return path.join(exeDir, 'catcap-settings.json'); }
@@ -117,6 +123,41 @@ function createWindow() {
         try {
           await mainWindow.webContents.executeJavaScript(
             'window.__catcapDemo && window.__catcapDemo()');
+          if (process.env.CATCAP_SCREENSHOT_EFFECTS) {
+            await mainWindow.webContents.executeJavaScript(
+              "window.__catcapDemoEffects && window.__catcapDemoEffects()");
+            await new Promise((r) => setTimeout(r, 600));
+          }
+          if (process.env.CATCAP_SCREENSHOT_DONATE) {
+            await mainWindow.webContents.executeJavaScript(
+              "document.getElementById('btn-donate').click()");
+            const donateState = await mainWindow.webContents.executeJavaScript(
+              "(()=>{const b=document.getElementById('btn-donate-patreon');" +
+              "return JSON.stringify({disabled:b.disabled," +
+              "bg:getComputedStyle(b).backgroundImage," +
+              "opacity:getComputedStyle(b).opacity})})()");
+            log(`Donate button state: ${donateState}`);
+            if (process.env.CATCAP_SCREENSHOT_DONATE_CLICK) {
+              await mainWindow.webContents.executeJavaScript(
+                "document.getElementById('btn-donate-patreon').click()");
+              await new Promise((r) => setTimeout(r, 800));
+            }
+          }
+          if (process.env.CATCAP_SCREENSHOT_WELCOME) {
+            await mainWindow.webContents.executeJavaScript(
+              "window.__catcapShowWelcome && window.__catcapShowWelcome()");
+            await new Promise((r) => setTimeout(r, 500));
+          }
+          if (process.env.CATCAP_SCREENSHOT_TOOLS) {
+            await mainWindow.webContents.executeJavaScript(
+              "document.getElementById('btn-tools').click()");
+            await new Promise((r) => setTimeout(r, 700));
+          }
+          if (process.env.CATCAP_SCREENSHOT_MCP) {
+            await mainWindow.webContents.executeJavaScript(
+              "document.getElementById('btn-mcp').click()");
+            await new Promise((r) => setTimeout(r, 700));
+          }
           await new Promise((r) => setTimeout(r, 900));
           const image = await mainWindow.webContents.capturePage();
           fs.writeFileSync(screenshotPath, image.toPNG());
@@ -222,18 +263,20 @@ ipcMain.handle('project:open', async () => {
 });
 
 let activeExport = null;
-ipcMain.handle('export:start', async (event, project) => {
+ipcMain.handle('export:start', async (event, project, format) => {
   const { ffmpeg } = requireTools();
   const result = await dialog.showSaveDialog(mainWindow, {
-    title: 'Export MP4',
-    defaultPath: `${(project && project.name) || 'Catcap'}.mp4`,
-    filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
+    title: format === 'gif' ? 'Export GIF' : 'Export MP4',
+    defaultPath: `${(project && project.name) || 'Catcap'}.${format === 'gif' ? 'gif' : 'mp4'}`,
+    filters: [format === 'gif'
+      ? { name: 'GIF image', extensions: ['gif'] }
+      : { name: 'MP4 video', extensions: ['mp4'] }],
   });
   if (result.canceled || !result.filePath) return { exported: false };
   log(`Export started -> ${result.filePath}`);
   activeExport = exporter.exportProject(ffmpeg, project, result.filePath, (fraction) => {
     if (!event.sender.isDestroyed()) event.sender.send('export:progress', fraction);
-  });
+  }, { format });
   try {
     await activeExport.promise;
     log('Export complete');
@@ -241,6 +284,58 @@ ipcMain.handle('export:start', async (event, project) => {
   } finally { activeExport = null; }
 });
 
+
+ipcMain.handle('export:batch', async (event, project) => {
+  const { ffmpeg } = requireTools();
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choose a folder for batch export',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (result.canceled || !result.filePaths.length) return { exported: false };
+  const dir = result.filePaths[0];
+  const base = (project && project.name) || 'Catcap';
+  const outputs = [];
+  for (const [key, preset] of Object.entries(features.EXPORT_PRESETS)) {
+    const copy = JSON.parse(JSON.stringify(project));
+    copy.aspect = preset.aspect; copy.exportLongSide = preset.longSide;
+    const out = path.join(dir, `${base}-${key}.mp4`);
+    log(`Batch export ${key} -> ${out}`);
+    activeExport = exporter.exportProject(ffmpeg, copy, out, (fraction) => {
+      if (!event.sender.isDestroyed()) event.sender.send('export:progress', fraction);
+    });
+    await activeExport.promise;
+    outputs.push(out);
+  }
+  activeExport = null;
+  return { exported: true, outputs };
+});
+ipcMain.handle('export:shorts', async (event, project) => {
+  const { ffmpeg } = requireTools();
+  const total = model.totalDuration(project);
+  const ranges = features.planShorts(total, project.captions || [], 45);
+  if (!ranges.length) throw new Error('Timeline is too short for shorts.');
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: `Choose a folder for ${ranges.length} shorts (9:16)`,
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (result.canceled || !result.filePaths.length) return { exported: false };
+  const dir = result.filePaths[0];
+  const base = (project && project.name) || 'Catcap';
+  const outputs = [];
+  for (let i = 0; i < ranges.length; i++) {
+    const short = features.extractRange(project, ranges[i], model);
+    short.exportLongSide = 1920;
+    const out = path.join(dir, `${base}-short-${i + 1}.mp4`);
+    log(`Short ${i + 1}/${ranges.length} ${ranges[i].start}-${ranges[i].end}s -> ${out}`);
+    activeExport = exporter.exportProject(ffmpeg, short, out, (fraction) => {
+      if (!event.sender.isDestroyed()) event.sender.send('export:progress', fraction);
+    });
+    await activeExport.promise;
+    outputs.push(out);
+  }
+  activeExport = null;
+  return { exported: true, outputs, ranges };
+});
 ipcMain.handle('export:cancel', () => {
   if (activeExport) { activeExport.cancel(); log('Export cancelled by user'); }
   return { cancelled: true };
@@ -249,7 +344,8 @@ ipcMain.handle('export:cancel', () => {
 ipcMain.handle('app:info', () => ({
   name: 'Catcap', version: pkg.version,
   updateRepo: loadSettings().updateRepo || (pkg.catcap && pkg.catcap.updateRepo) || '',
-  isPro: pro.isPro(loadSettings().licenseKey),
+  donateUrl: donate.resolveDonateUrl(loadSettings().donateUrl,
+    pkg.catcap && pkg.catcap.donateUrl),
 }));
 ipcMain.handle('update:check', async () => {
   const settings = loadSettings();
@@ -274,17 +370,227 @@ ipcMain.handle('settings:set', (_e, patch) => {
   if (patch && typeof patch.updateRepo === 'string') {
     allowed.updateRepo = patch.updateRepo.trim();
   }
-  if (patch && typeof patch.licenseKey === 'string') {
-    allowed.licenseKey = pro.normalizeKey(patch.licenseKey);
+  let error = null;
+  if (patch && typeof patch.donateUrl === 'string') {
+    const url = donate.normalizeDonateUrl(patch.donateUrl);
+    if (url && !donate.isValidDonateUrl(url)) {
+      error = 'Donate URL must be a valid https:// link.';
+    } else {
+      allowed.donateUrl = url;
+    }
   }
   const next = saveSettings(allowed);
-  return { updateRepo: next.updateRepo || '', isPro: pro.isPro(next.licenseKey) };
+  return { updateRepo: next.updateRepo || '',
+           donateUrl: donate.resolveDonateUrl(next.donateUrl,
+             pkg.catcap && pkg.catcap.donateUrl), error };
 });
 ipcMain.handle('shell:open-external', async (_e, url) => {
-  // Only ever open https links (GitHub release pages / downloads).
-  if (!/^https:\/\//i.test(String(url || ''))) return { opened: false };
-  await shell.openExternal(url);
-  return { opened: true };
+  // Only ever open https links (GitHub releases, Patreon donate page).
+  const target = String(url || '');
+  if (!/^https:\/\//i.test(target)) {
+    log(`openExternal refused (not https): ${target}`);
+    return { opened: false, error: 'Only https links can be opened.' };
+  }
+  try {
+    await shell.openExternal(target);
+    log(`Opened in browser: ${target}`);
+    return { opened: true, url: target };
+  } catch (e) {
+    log(`openExternal failed for ${target}: ${e.message}`);
+    return { opened: false, url: target, error: e.message };
+  }
+});
+ipcMain.handle('clipboard:write', (_e, text) => {
+  clipboard.writeText(String(text || ''));
+  return { copied: true };
+});
+
+// ---------- MCP server info + live test (top-bar MCP button) ----------
+function mcpServerPath() {
+  return path.join(__dirname, 'mcp', 'server.js');
+}
+ipcMain.handle('mcp:info', () => {
+  const serverPath = mcpServerPath();
+  // The path users paste into any MCP client on Windows after installing.
+  const installedPath = (process.platform === 'win32' ||
+      process.platform === 'darwin')
+    ? serverPath
+    : 'C:\\Users\\YourName\\AppData\\Local\\Programs\\Catcap\\resources\\app\\mcp\\server.js';
+  return {
+    present: fs.existsSync(serverPath),
+    serverPath,
+    installedPath,
+    version: pkg.version,
+    tools: ['get_app_info', 'probe_media', 'create_project', 'add_clip',
+      'add_text_overlay', 'list_effects', 'add_captions', 'auto_captions',
+      'add_overlay', 'set_clip_effects', 'remove_silence', 'apply_template',
+      'apply_speed_ramp', 'add_marker', 'add_graphic', 'polish_project',
+      'set_caption_style', 'export_project'],
+    // Universal: one copy-ready config per MCP client (Claude, Cursor,
+    // VS Code, Windsurf, generic). MCP is not tied to a single AI app.
+    clients: mcpClients(installedPath),
+    config: mcpClients(installedPath)[0].config,
+  };
+});
+// Spawn the MCP server with Electron-as-Node (works in the packaged app
+// even when the user has no Node.js), do initialize + tools/list.
+ipcMain.handle('mcp:test', () => new Promise((resolve) => {
+  const serverPath = mcpServerPath();
+  if (!fs.existsSync(serverPath)) {
+    return resolve({ ok: false, error: 'MCP server file is missing.' });
+  }
+  let child;
+  try {
+    child = spawn(process.execPath, [serverPath], {
+      env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' }),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+  } catch (e) { return resolve({ ok: false, error: e.message }); }
+  let buf = ''; let errBuf = ''; let done = false;
+  const finish = (value) => {
+    if (done) return; done = true;
+    try { child.kill(); } catch (_) {}
+    resolve(value);
+  };
+  const timer = setTimeout(() =>
+    finish({ ok: false, error: 'MCP test timed out.' }), 15000);
+  child.stdout.on('data', (chunk) => {
+    buf += chunk.toString();
+    for (const line of buf.split('\n')) {
+      if (!line.trim()) continue;
+      try {
+        const msg = JSON.parse(line);
+        if (msg.id === 2 && msg.result && msg.result.tools) {
+          clearTimeout(timer);
+          const names = msg.result.tools.map((t) => t.name);
+          log(`MCP test OK: ${names.length} tools`);
+          finish({ ok: true, tools: names });
+        }
+      } catch (_) { /* partial line */ }
+    }
+  });
+  child.stderr.on('data', (c) => { errBuf += c.toString(); });
+  child.on('error', (e) => { clearTimeout(timer);
+    finish({ ok: false, error: e.message }); });
+  child.on('exit', (code) => { clearTimeout(timer);
+    if (!done) finish({ ok: false,
+      error: `MCP server exited (${code}). ${errBuf.slice(0, 200)}` }); });
+  child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1,
+    method: 'initialize', params: { protocolVersion: '2024-11-05',
+      capabilities: {}, clientInfo: { name: 'catcap-ui', version: pkg.version } } }) + '\n');
+  child.stdin.write(JSON.stringify({ jsonrpc: '2.0',
+    method: 'notifications/initialized' }) + '\n');
+  child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2,
+    method: 'tools/list', params: {} }) + '\n');
+}));
+function whisperDirs() {
+  return [
+    path.join(__dirname, '..', 'whisper'),
+    path.join(exeDir, 'resources', 'whisper'),
+    path.join(__dirname, 'vendor', process.platform === 'win32' ? 'whisper'
+      : process.platform === 'darwin' ? 'whisper-mac' : 'whisper-linux'),
+    path.join(__dirname, 'vendor', 'whisper'),
+  ];
+}
+ipcMain.handle('captions:status', () => {
+  const w = captionsEngine.whisperPaths(whisperDirs());
+  return { ready: w.ready };
+});
+// Auto-captions: transcribe each timeline clip's source, map cue times
+// through trim/speed onto the timeline, return editable cues.
+ipcMain.handle('captions:auto', async (_e, project, language) => {
+  const { ffmpeg } = requireTools();
+  const w = captionsEngine.whisperPaths(whisperDirs());
+  if (!w.ready) throw new Error('Auto-captions engine is not bundled in this build.');
+  const starts = model.clipStarts(project);
+  const cues = [];
+  for (let i = 0; i < project.clips.length; i++) {
+    const clip = project.clips[i];
+    const media = model.mediaById(project, clip.mediaId);
+    if (!media || media.kind !== 'video' || !media.hasAudio) continue;
+    log(`Auto-captions: transcribing ${media.name}`);
+    const src = await captionsEngine.transcribeFile({
+      ffmpeg, whisperCli: w.cli, modelFile: w.modelFile,
+      mediaPath: media.path, language: language || 'auto',
+    });
+    src.forEach((cue) => {
+      const a = Math.max(cue.start, clip.trimStart);
+      const b = Math.min(cue.end, clip.trimEnd);
+      if (b <= a) return;
+      cues.push({
+        start: starts[i] + (a - clip.trimStart) / clip.speed,
+        end: starts[i] + (b - clip.trimStart) / clip.speed,
+        text: cue.text,
+      });
+    });
+  }
+  cues.sort((x, y) => x.start - y.start);
+  log(`Auto-captions: ${cues.length} cues`);
+  return { cues };
+});
+ipcMain.handle('captions:import-srt', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Import subtitles (.srt)', properties: ['openFile'],
+    filters: [{ name: 'Subtitles', extensions: ['srt'] }],
+  });
+  if (result.canceled || !result.filePaths.length) return { cues: null };
+  const raw = fs.readFileSync(result.filePaths[0], 'utf8');
+  return { cues: model.parseSrt(raw) };
+});
+ipcMain.handle('captions:export-srt', async (_e, captions) => {
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: 'Export subtitles (.srt)', defaultPath: 'captions.srt',
+    filters: [{ name: 'Subtitles', extensions: ['srt'] }],
+  });
+  if (result.canceled || !result.filePath) return { saved: false };
+  fs.writeFileSync(result.filePath, model.captionsToSrt(captions || []));
+  return { saved: true, path: result.filePath };
+});
+
+// ---------- v0.5 creator tools ----------
+function runFfmpegCapture(args) {
+  const { ffmpeg } = requireTools();
+  return new Promise((resolve, reject) => {
+    const child = spawn(ffmpeg, args, { windowsHide: true });
+    let stderr = ''; const chunks = [];
+    child.stdout.on('data', (d) => chunks.push(d));
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.on('error', reject);
+    child.on('close', () => resolve({ stderr, stdout: Buffer.concat(chunks) }));
+  });
+}
+ipcMain.handle('silence:detect', async (_e, mediaPath, thresholdDb, minDuration) => {
+  const db = Math.min(-10, Math.max(-60, Number(thresholdDb) || -35));
+  const dur = Math.min(5, Math.max(0.1, Number(minDuration) || 0.5));
+  const { stderr } = await runFfmpegCapture(['-v', 'info', '-i', mediaPath,
+    '-af', `silencedetect=noise=${db}dB:d=${dur}`, '-f', 'null', '-']);
+  return { silences: features.parseSilencedetect(stderr) };
+});
+ipcMain.handle('beats:detect', async (_e, mediaPath) => {
+  const { stdout } = await runFfmpegCapture(['-v', 'error', '-i', mediaPath,
+    '-ac', '1', '-ar', '22050', '-f', 'f32le', '-']);
+  const samples = new Float32Array(stdout.buffer, stdout.byteOffset,
+    Math.floor(stdout.length / 4));
+  return { beats: features.detectBeats(samples, 22050) };
+});
+ipcMain.handle('lut:pick', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Import LUT (.cube)', properties: ['openFile'],
+    filters: [{ name: 'LUT', extensions: ['cube'] }],
+  });
+  if (result.canceled || !result.filePaths.length) return { path: null };
+  return { path: result.filePaths[0] };
+});
+ipcMain.handle('snapshot:save', async (_e, dataUrl) => {
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: 'Save snapshot frame', defaultPath: 'catcap-frame.png',
+    filters: [{ name: 'PNG image', extensions: ['png'] }],
+  });
+  if (result.canceled || !result.filePath) return { saved: false };
+  const base64 = String(dataUrl || '').replace(/^data:image\/png;base64,/, '');
+  fs.writeFileSync(result.filePath, Buffer.from(base64, 'base64'));
+  log(`Snapshot saved to ${result.filePath}`);
+  return { saved: true, path: result.filePath };
 });
 ipcMain.handle('shell:show-item', (_e, p) => { shell.showItemInFolder(p); return true; });
 ipcMain.handle('app:log-file', () => logFile);

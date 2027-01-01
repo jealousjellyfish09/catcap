@@ -1,5 +1,9 @@
 node_modules/
-vendor/
+dist/
 *.zip
+vendor/
+.catcap-electron-pkg/
 catcap-log.txt
+catcap-settings.json
+update-manifest.json
 .DS_Store

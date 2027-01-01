@@ -1,16 +1,17 @@
 {
-  "description": "Catcap - a friendly desktop video editor with timeline, transitions, effects, text, music and MP4 export",
+  "description": "Catcap - free friendly video editor: auto-captions, effects, transitions, text animation, overlay PiP, music and MP4 export. No watermark, ever.",
   "license": "MIT",
   "main": "main.js",
   "name": "catcap",
   "scripts": {
     "self-test": "node scripts/self-test.js",
     "start": "electron .",
-    "test": "node --test test/model.test.js test/history.test.js test/update.test.js test/mcp.test.js",
+    "test": "node --test test/model.test.js test/history.test.js test/update.test.js test/donate.test.js test/effects.test.js test/mcp.test.js test/mcp-clients.test.js test/features.test.js",
     "mcp": "node mcp/server.js"
   },
-  "version": "0.3.0",
+  "version": "0.5.0",
   "catcap": {
-    "updateRepo": "jealousjellyfish09/catcap"
+    "updateRepo": "jealousjellyfish09/catcap",
+    "donateUrl": "https://www.patreon.com/cw/jealousjellyfish09"
   }
 }
