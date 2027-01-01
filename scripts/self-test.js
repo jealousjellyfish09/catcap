@@ -41,9 +41,11 @@ async function main() {
 
   const clip1 = M.newClip(project.nextId++, media);
   clip1.trimStart = 0; clip1.trimEnd = 2;
-  clip1.filter = 'Vivid';
+  clip1.filter = 'TealOrange';
   clip1.effects.sepia = true;
-  clip1.transitionToNext = 'Fade';
+  clip1.effects.glitch = true;
+  clip1.effects.filmGrain = true;
+  clip1.transitionToNext = 'WhipPan';
   clip1.transitionDuration = 0.5;
   clip1.audioFadeIn = 0.3;
   const clip2 = M.newClip(project.nextId++, media);
@@ -51,7 +53,10 @@ async function main() {
   clip2.audioFadeOut = 0.5;
   project.clips = [clip1, clip2];
   project.texts = [{ id: project.nextId++, text: 'Catcap test', start: 0,
-                     end: 3.5, size: 0.06, color: '#ffffff', position: 'Bottom' }];
+                     end: 3.5, size: 0.06, color: '#ffffff', position: 'Bottom',
+                     animation: 'Pop' }];
+  project.captions = [{ id: project.nextId++, start: 0.2, end: 3.2,
+                        text: 'Self test captions' }];
   project.aspect = '16:9';
   project.exportLongSide = 720;
 

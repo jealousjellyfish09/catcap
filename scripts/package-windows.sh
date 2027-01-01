@@ -34,7 +34,7 @@ if [ -z "${SKIP_ICON_EXE:-}" ] && [ -f "$ICON_EXE" ]; then
 fi
 find locales -name "*.pak" ! -name "en-US.pak" -delete
 rm -f resources/default_app.asar
-mkdir -p resources/app resources/ffmpeg
+mkdir -p resources/app resources/ffmpeg resources/whisper
 
 # --- Bundled FFmpeg (v3: works offline, no setup screen) ---
 unzip -q -o "$FFMPEG_ZIP" \
@@ -45,9 +45,25 @@ cp "$STAGE/ffmpeg-extract/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe" \
    resources/ffmpeg/
 rm -rf "$STAGE/ffmpeg-extract"
 
+# --- Bundled whisper.cpp auto-captions (MIT, b5907 + tiny-q5_1 model) ---
+WHISPER_ZIP="$DOWNLOADS/whisper-bin-x64-b5907.zip"
+WHISPER_SHA256="ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b"
+WHISPER_URL="https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip"
+MODEL_BIN="$DOWNLOADS/ggml-tiny-q5_1.bin"
+MODEL_SHA256="818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"
+MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin"
+[ -f "$WHISPER_ZIP" ] || curl -fL "$WHISPER_URL" -o "$WHISPER_ZIP"
+[ -f "$MODEL_BIN" ] || curl -fL "$MODEL_URL" -o "$MODEL_BIN"
+echo "$WHISPER_SHA256  $WHISPER_ZIP" | sha256sum -c -
+echo "$MODEL_SHA256  $MODEL_BIN" | sha256sum -c -
+unzip -q -o -j "$WHISPER_ZIP" \
+  'Release/whisper-cli.exe' 'Release/whisper.dll' 'Release/ggml.dll' \
+  'Release/ggml-base.dll' 'Release/ggml-cpu-*.dll' -d resources/whisper/
+cp "$MODEL_BIN" resources/whisper/
+
 # --- App files (incl. MCP server; no tests/screenshots/vendor) ---
 cp "$ROOT/package.json" "$ROOT/main.js" "$ROOT/preload.js" \
-   "$ROOT/README.md" "$ROOT/MONETIZATION.md" resources/app/
+   "$ROOT/README.md" "$ROOT/MONETIZATION.md" "$ROOT/EFFECTS_RESEARCH.md" "$ROOT/UI_RESEARCH.md" resources/app/
 cp -r "$ROOT/src" "$ROOT/renderer" "$ROOT/assets" "$ROOT/mcp" resources/app/
 rm -f resources/app/assets/icon.ico
 
@@ -70,8 +86,8 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
             z.write(p, p)
 print('zipped', out)
 PY
-rm -rf "$STAGE"
+if [ -n "${KEEP_STAGE:-}" ]; then echo "Stage kept at $STAGE/Catcap"; else rm -rf "$STAGE"; fi
 ls -lh "$OUT"
 sha256sum "$OUT"
 unzip -t "$OUT" | tail -2
-unzip -l "$OUT" | grep -E "ffmpeg.exe|ffprobe.exe|mcp/server|Catcap.exe"
+unzip -l "$OUT" | grep -E "ffmpeg.exe|ffprobe.exe|whisper-cli.exe|ggml-tiny|mcp/server|Catcap.exe"
