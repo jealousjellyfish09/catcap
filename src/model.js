@@ -43,6 +43,60 @@
     Dissolve: 'dissolve',
     Radial: 'radial',
     Diagonal: 'diagtl',
+    BlurDissolve: 'hblur',
+    DreamyGlow: 'fadegrays',
+    FilmBurn: 'distance',
+    SplitScreen: 'rectcrop',
+    Kaleidoscope: 'squeezev',
+    SlideDiagonal: 'diagbr',
+    WipeCircle: 'circlecrop',
+    PixelBlocks: 'pixelize',
+    WhipUp: 'smoothup',
+    WhipDown: 'smoothdown',
+    RevealLeft: 'revealleft',
+    RevealRight: 'revealright',
+    CoverUp: 'coverup',
+    CoverDown: 'coverdown',
+    SliceH: 'hlslice',
+    SliceV: 'vuslice',
+    Squeeze: 'squeezeh',
+    WipeUp: 'wipeup',
+    WipeDown: 'wipedown',
+    CornerWipe: 'wipetr',
+    DoorOpen: 'vertopen',
+    CurtainClose: 'horzclose',
+    WindLeft: 'hlwind',
+    WindRight: 'hrwind',
+    FastFade: 'fadefast',
+    SlowFade: 'fadeslow',
+  };
+  const TRANSITION_LABELS = {
+    BlurDissolve: 'Blur dissolve',
+    DreamyGlow: 'Dreamy glow',
+    FilmBurn: 'Film burn',
+    SplitScreen: 'Split screen',
+    Kaleidoscope: 'Kaleidoscope',
+    SlideDiagonal: 'Slide diagonal',
+    WipeCircle: 'Circle wipe',
+    PixelBlocks: 'Pixel blocks',
+    WhipUp: 'Whip up',
+    WhipDown: 'Whip down',
+    RevealLeft: 'Reveal left',
+    RevealRight: 'Reveal right',
+    CoverUp: 'Cover up',
+    CoverDown: 'Cover down',
+    SliceH: 'Slice horizontal',
+    SliceV: 'Slice vertical',
+    Squeeze: 'Squeeze',
+    WipeUp: 'Wipe up',
+    WipeDown: 'Wipe down',
+    CornerWipe: 'Corner wipe',
+    DoorOpen: 'Door open',
+    CurtainClose: 'Curtain close',
+    WindLeft: 'Wind left',
+    WindRight: 'Wind right',
+    FastFade: 'Fast fade',
+    SlowFade: 'Slow fade',
   };
   const TRANSITION_NAMES = ['None', ...Object.keys(XFADE_NAMES)];
   const TEXT_ANIMATIONS = ['None', 'Typewriter', 'Fade', 'Pop', 'SlideUp'];
@@ -52,7 +106,8 @@
     'smoothSlow'];
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  const f3 = (v) => Number(v).toFixed(3);
+  const f3 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0).toFixed(3);
+  const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
 
   function defaultEffects() {
     return { blur: 0, sharpen: false, sepia: false, invert: false,
@@ -90,6 +145,7 @@
       captionStyle: defaultCaptionStyle(), overlays: [],
       musicMediaId: null, musicVolume: 0.5, musicFadeIn: 0, musicFadeOut: 0,
       markers: [], graphics: [], musicDucking: false,
+      audioTracks: [], extraVideoTracks: 1, extraAudioTracks: 1, trackState: {},
       aspect: '16:9', exportLongSide: 1080, nextId: 1,
     };
   }
@@ -99,8 +155,8 @@
   }
 
   function clipDuration(clip) {
-    const src = Math.max(0, clip.trimEnd - clip.trimStart);
-    return src / clamp(clip.speed || 1, 0.1, 4);
+    const src = Math.max(0, num(clip.trimEnd, 0) - Math.max(0, num(clip.trimStart, 0)));
+    return src / clamp(num(clip.speed, 1) || 1, 0.1, 4);
   }
 
   // Effective transition overlap after clip i (0 = hard cut). Requested
@@ -129,6 +185,57 @@
       t += clipDuration(c) - effectiveTransition(project, i);
     });
     return starts;
+  }
+
+
+  const TEXT_POSITIONS = ['Top', 'Center', 'Bottom', 'Custom'];
+  function textXY(text) {
+    const pos = TEXT_POSITIONS.includes(text && text.position) ? text.position : 'Bottom';
+    const defY = pos === 'Top' ? 0.1 : pos === 'Center' ? 0.5 : 0.88;
+    return {
+      x: clamp(num(text && text.x, 0.5), 0.05, 0.95),
+      y: clamp(num(text && text.y, defY), 0.05, 0.95),
+    };
+  }
+  // Sanitize a text overlay in place: timing, size, color, position,
+  // animation and free-drag x/y (fractions of frame). Returns it.
+  function normalizeText(text, totalSecs) {
+    if (!text || typeof text !== 'object') return text;
+    text.text = String(text.text == null ? '' : text.text).slice(0, 200);
+    text.start = Math.max(0, num(text.start, 0));
+    text.end = Math.max(text.start + 0.1, num(text.end, text.start + 3));
+    if (Number.isFinite(totalSecs) && totalSecs > 0) {
+      text.start = Math.min(text.start, Math.max(0, totalSecs - 0.1));
+      text.end = Math.min(Math.max(text.start + 0.1, text.end), totalSecs);
+    }
+    text.size = clamp(num(text.size, 0.06) || 0.06, 0.02, 0.2);
+    if (!/^#[0-9a-fA-F]{6}$/.test(String(text.color || ''))) text.color = '#ffffff';
+    if (!TEXT_POSITIONS.includes(text.position)) text.position = 'Bottom';
+    if (!TEXT_ANIMATIONS.includes(text.animation)) text.animation = 'None';
+    const xy = textXY(text); text.x = xy.x; text.y = xy.y;
+    return text;
+  }
+
+  // PiP/overlay center position as frame fractions. Presets map to
+  // approximate centers; dragged overlays store exact x/y (export uses
+  // the same fractions, so preview and export match).
+  function overlayXY(ov) {
+    const scale = clamp(num(ov && ov.scale, 0.32) || 0.32, 0.08, 1);
+    const presets = {
+      BottomRight: [0.97 - scale / 2, 0.92], BottomLeft: [0.03 + scale / 2, 0.92],
+      TopRight: [0.97 - scale / 2, 0.12], TopLeft: [0.03 + scale / 2, 0.12],
+      Center: [0.5, 0.5],
+    };
+    const def = presets[ov && ov.position] || presets.BottomRight;
+    return {
+      x: clamp(num(ov && ov.x, def[0]), 0.02, 0.98),
+      y: clamp(num(ov && ov.y, def[1]), 0.02, 0.98),
+      scale,
+    };
+  }
+  function shouldShowWhatsNew(lastSeenVersion, currentVersion, disabled) {
+    if (disabled || !currentVersion) return false;
+    return String(lastSeenVersion || '') !== String(currentVersion);
   }
 
   // Which clip is under timeline time t, and the source time inside it.
@@ -166,6 +273,7 @@
   }
 
   function aspectSize(aspect, longSide) {
+    longSide = [720, 1080, 1440, 1920, 2160].includes(Number(longSide)) ? Number(longSide) : 1080;
     const even = (v) => Math.floor(Math.round(v) / 2) * 2;
     if (aspect === '9:16') return [even(longSide * 9 / 16), even(longSide)];
     if (aspect === '1:1') return [even(longSide), even(longSide)];
@@ -236,19 +344,20 @@
 
   function drawtextEscape(text) {
     return String(text).replace(/\\/g, '\\\\').replace(/:/g, '\\:')
-      .replace(/'/g, "\\'").replace(/%/g, '\\%')
+      .replace(/'/g, '\u2019').replace(/%/g, '\\%')
       .replace(/\[/g, '\\[').replace(/\]/g, '\\]')
       .replace(/,/g, '\\,').replace(/;/g, '\\;')
       .replace(/[\n\r]/g, ' ');
   }
 
   function srtTimeToSecs(t) {
-    const m = String(t).trim().match(/(\d+):(\d+):(\d+)[,.](\d+)/);
-    if (!m) return 0;
-    return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4]) / 1000;
+    const m = String(t).trim().match(/^(\d+):(\d{1,2}):(\d{1,2})[,.](\d{1,3})$/);
+    if (!m) return null;
+    return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4].padEnd(3, '0')) / 1000;
   }
   function secsToSrtTime(s) {
     s = Math.max(0, s || 0);
+    s = Math.round(s * 1000) / 1000;
     const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
     const sec = Math.floor(s % 60), ms = Math.round((s - Math.floor(s)) * 1000);
     const p2 = (n) => String(n).padStart(2, '0');
@@ -264,9 +373,9 @@
       const [a, z] = lines[ti].split('-->');
       const body = lines.slice(ti + 1).join(' ')
         .replace(/<[^>]+>/g, '').trim();
-      if (!body) return;
-      out.push({ start: srtTimeToSecs(a), end: Math.max(srtTimeToSecs(z), srtTimeToSecs(a) + 0.1),
-                 text: body });
+      const start = srtTimeToSecs(a), end = srtTimeToSecs(z);
+      if (!body || start === null || end === null || end <= start) return;
+      out.push({ start, end, text: body });
     });
     return out.sort((x, y) => x.start - y.start);
   }
@@ -287,6 +396,9 @@
   function buildExport(project, outputPath, options) {
     options = options || {};
     if (!project.clips.length) throw new Error('Timeline is empty. Add at least one clip first.');
+    project.clips.forEach((c) => {
+      if (clipDuration(c) < 0.05) throw new Error('A clip is too short or has invalid trim. Fix or delete it, then export again.');
+    });
     const [w, h] = aspectSize(project.aspect, project.exportLongSide);
     const total = totalDuration(project);
     const args = ['-y', '-v', 'error', '-progress', 'pipe:1', '-nostats'];
@@ -306,12 +418,17 @@
     if (project.musicMediaId != null) {
       const media = mediaById(project, project.musicMediaId);
       if (!media) throw new Error('Music refers to missing media.');
+      if (media.kind === 'image') throw new Error('Music track needs an audio or video file.');
       args.push('-i', media.path);
       musicInput = project.clips.length;
     }
     // Overlay / picture-in-picture inputs after music.
-    const overlays = (project.overlays || []).filter((o) =>
-      mediaById(project, o.mediaId));
+    const trackState = project.trackState || {};
+    const overlays = (project.overlays || []).filter((o) => {
+      const m = mediaById(project, o.mediaId);
+      const st = trackState['V' + (o.track || 2)] || {};
+      return m && m.kind !== 'audio' && num(o.start, 0) < total && !st.hidden;
+    }).sort((a, b) => (a.track || 2) - (b.track || 2));
     let nextInput = project.clips.length + (musicInput >= 0 ? 1 : 0);
     overlays.forEach((ov) => {
       const media = mediaById(project, ov.mediaId);
@@ -322,6 +439,13 @@
       ov._input = nextInput++;
     });
 
+    const audioTracks = (project.audioTracks || []).filter((a) => {
+      const m = mediaById(project, a.mediaId);
+      const st = trackState['A' + (a.track || 2)] || {};
+      return m && m.kind !== 'image' && num(a.start, 0) < total && !st.muted && !a.muted;
+    });
+    audioTracks.forEach((a) => { args.push('-i', mediaById(project, a.mediaId).path); a._input = nextInput++; });
+
     project.clips.forEach((clip, i) => {
       const media = mediaById(project, clip.mediaId);
       const eq = combinedEq(clip);
@@ -330,6 +454,13 @@
       const speed = clamp(clip.speed || 1, 0.1, 4);
       // Base chain: trim -> speed -> fit -> grade/effects.
       let head;
+      if (media.kind === 'audio') {
+        head = `color=c=black:s=${w}x${h}:r=30:d=${f3(dur)},setpts=PTS-STARTPTS`;
+        graph += `${head},fps=30,setsar=1,format=yuv420p[v${i}];\n`;
+        const fadesA = audioFadeFilters(clip.audioFadeIn, clip.audioFadeOut, dur);
+        graph += `[${i}:a]atrim=start=${f3(Math.max(0, num(clip.trimStart,0)))}:end=${f3(num(clip.trimEnd,0))},asetpts=PTS-STARTPTS,${atempoChain(speed)},volume=${clamp(num(clip.volume,1),0,2).toFixed(3)}${fadesA.length ? ',' + fadesA.join(',') : ''},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a${i}];\n`;
+        return;
+      }
       if (fx.freeze && media.kind !== 'image') {
         // Hold the frame at trimStart for the whole clip duration.
         head = `[${i}:v]trim=start=${f3(clip.trimStart)}:end=${f3(clip.trimStart + 0.05)},` +
@@ -353,7 +484,7 @@
         : `scale=${w}:${h}:force_original_aspect_ratio=decrease,` +
           `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
       const lutPart = clip.lutPath
-        ? `,lut3d=file='${String(clip.lutPath).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")}'`
+        ? `,lut3d=file='${String(clip.lutPath).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, '\u2019')}'`
         : '';
       const grade = `eq=brightness=${eq.brightness.toFixed(3)}:contrast=${eq.contrast.toFixed(3)}:saturation=${eq.saturation.toFixed(3)}` +
         (Math.abs(eq.hue) > 0.01 ? `,hue=h=${eq.hue.toFixed(1)}` : '') +
@@ -391,7 +522,7 @@
       const fadePart = fades.length ? ',' + fades.join(',') : '';
       if (media.hasAudio && media.kind === 'video' && !fx.freeze) {
         graph += `[${i}:a]atrim=start=${f3(clip.trimStart)}:end=${f3(clip.trimEnd)},` +
-          `asetpts=PTS-STARTPTS${fx.reverse ? ',areverse' : ''},${atempoChain(speed)},volume=${clip.volume.toFixed(3)}${audioToolPart}${fadePart},` +
+          `asetpts=PTS-STARTPTS${fx.reverse ? ',areverse' : ''},${atempoChain(speed)},volume=${clamp(num(clip.volume, 1), 0, 2).toFixed(3)}${audioToolPart}${fadePart},` +
           `aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a${i}];\n`;
       } else {
         graph += `anullsrc=channel_layout=stereo:sample_rate=48000,atrim=0:${f3(dur)},` +
@@ -431,7 +562,7 @@
       const media = mediaById(project, ov.mediaId);
       const scaleW = Math.max(64, Math.round(w * clamp(ov.scale || 0.32, 0.08, 1)));
       const start = Math.max(0, ov.start || 0);
-      const end = Math.max(start + 0.1, ov.end || start + 3);
+      const end = Math.min(total, Math.max(start + 0.1, num(ov.end, start + 3)));
       const posMap = {
         'BottomRight': `W-w-${Math.round(w * 0.03)}:H-h-${Math.round(h * 0.04)}`,
         'BottomLeft': `${Math.round(w * 0.03)}:H-h-${Math.round(h * 0.04)}`,
@@ -439,7 +570,10 @@
         'TopLeft': `${Math.round(w * 0.03)}:${Math.round(h * 0.04)}`,
         'Center': '(W-w)/2:(H-h)/2',
       };
-      const pos = posMap[ov.position] || posMap.BottomRight;
+      const xy = overlayXY(ov);
+      const pos = (ov.x != null || ov.y != null || ov.position === 'Custom')
+        ? `W*${xy.x.toFixed(3)}-w/2:H*${xy.y.toFixed(3)}-h/2`
+        : (posMap[ov.position] || posMap.BottomRight);
       const ovFx = ov.chromaKey
         ? `,format=yuva420p,chromakey=${hexToFfmpegColor(ov.chromaColor, '0x00FF00')}:0.18:0.08`
         : (ov.kf ? ',format=yuva420p' : '');
@@ -476,10 +610,12 @@
     // Text overlays with animation presets. Export approximations:
     // Fade = alpha ramp, Pop = fontsize ramp, SlideUp = y ramp,
     // Typewriter = one drawtext per character appearing in sequence.
-    (project.texts || []).forEach((text, j) => {
-      const fontsize = Math.round(h * clamp(text.size || 0.06, 0.02, 0.2));
-      const yBase = text.position === 'Top' ? 'h*0.06'
-        : text.position === 'Center' ? '(h-text_h)/2' : 'h-text_h-h*0.08';
+    (project.texts || []).forEach((rawText, j) => {
+      const text = normalizeText(Object.assign({}, rawText));
+      if (!String(text.text).trim()) return;
+      const fontsize = Math.round(h * text.size);
+      const yBase = `h*${text.y.toFixed(3)}-text_h/2`;
+      const xBase = `w*${text.x.toFixed(3)}-text_w/2`;
       const color = hexToFfmpegColor(
         typeof text.color === 'string' ? text.color : '#ffffff');
       const start = Math.max(0, text.start || 0);
@@ -491,11 +627,11 @@
         const chars = [...String(text.text)];
         const step = Math.min(0.09, (end - start) / Math.max(1, chars.length));
         const charW = fontsize * 0.62;
-        const x0 = Math.max(0, (w - chars.length * charW) / 2);
+        const x0 = Math.max(0, w * text.x - chars.length * charW / 2);
         chars.forEach((ch, k) => {
           const out = `vt${j}_${k}`;
           if (ch === ' ') return;
-          graph += `[${vLabel}]drawtext=${fontPart}text='${drawtextEscape(ch)}':` +
+          graph += `[${vLabel}]drawtext=expansion=none:${fontPart}text='${drawtextEscape(ch)}':` +
             `fontsize=${fontsize}:${common}:x=${Math.round(x0 + k * charW)}:y=${yBase}:` +
             `enable='between(t,${f3(start + k * step)},${f3(end)})'[${out}];\n`;
           vLabel = out;
@@ -514,8 +650,8 @@
         yExpr = `'(${yBase})+${Math.round(h * 0.08)}*max(0,1-(t-${f3(start)})/0.45)'`;
       }
       const out = `vt${j}`;
-      graph += `[${vLabel}]drawtext=${fontPart}text='${drawtextEscape(text.text)}':` +
-        `fontsize=${sizeExpr}:${common}${alphaPart}:x=(w-text_w)/2:y=${yExpr}:` +
+      graph += `[${vLabel}]drawtext=expansion=none:${fontPart}text='${drawtextEscape(text.text)}':` +
+        `fontsize=${sizeExpr}:${common}${alphaPart}:x=${xBase}:y=${yExpr}:` +
         `enable='between(t,${f3(start)},${f3(end)})'[${out}];\n`;
       vLabel = out;
     });
@@ -523,7 +659,7 @@
     // Captions burned in with the project caption style. Presets add
     // karaoke word-highlight, typewriter reveal, glow and uppercase.
     const capStyle = Object.assign(defaultCaptionStyle(), project.captionStyle || {});
-    (project.captions || []).forEach((cap, j) => {
+    (project.captions || []).filter((c) => Number.isFinite(Number(c.start)) && Number.isFinite(Number(c.end)) && c.end > c.start).forEach((cap, j) => {
       const fontsize = Math.round(h * clamp(capStyle.size || 0.055, 0.025, 0.12));
       const y = capStyle.position === 'Top' ? 'h*0.06'
         : capStyle.position === 'Center' ? '(h-text_h)/2' : 'h-text_h-h*0.07';
@@ -549,10 +685,10 @@
         words.forEach((word, k) => {
           const a = cap.start + k * per, b = cap.start + (k + 1) * per;
           const out = `vcap${j}_${k}`;
-          graph += `[${vLabel}]drawtext=${fontPart}text='${drawtextEscape(text)}':` +
+          graph += `[${vLabel}]drawtext=expansion=none:${fontPart}text='${drawtextEscape(text)}':` +
             `${base}:fontcolor=${hexToFfmpegColor(capStyle.color)}:` +
             `x=${Math.round(x0)}:y=${y}:enable='between(t,${f3(a)},${f3(b)})',` +
-            `drawtext=${fontPart}text='${drawtextEscape(word)}':` +
+            `drawtext=expansion=none:${fontPart}text='${drawtextEscape(word)}':` +
             `${base}:fontcolor=${hexToFfmpegColor(capStyle.highlightColor)}:` +
             `x=${Math.round(x0 + cursor * charW)}:y=${y}:` +
             `enable='between(t,${f3(a)},${f3(b)})'[${out}];\n`;
@@ -569,7 +705,7 @@
           const b = k === steps ? cap.end
             : cap.start + (cap.end - cap.start) * k / steps;
           const out = `vcap${j}_${k}`;
-          graph += `[${vLabel}]drawtext=${fontPart}text='${drawtextEscape(text.slice(0, chars))}':` +
+          graph += `[${vLabel}]drawtext=expansion=none:${fontPart}text='${drawtextEscape(text.slice(0, chars))}':` +
             `${base}:fontcolor=${hexToFfmpegColor(capStyle.color)}:` +
             `x=(w-text_w)/2:y=${y}:enable='between(t,${f3(a)},${f3(b)})'[${out}];\n`;
           vLabel = out;
@@ -577,7 +713,7 @@
         return;
       }
       const out = `vcap${j}`;
-      graph += `[${vLabel}]drawtext=${fontPart}text='${drawtextEscape(text)}':` +
+      graph += `[${vLabel}]drawtext=expansion=none:${fontPart}text='${drawtextEscape(text)}':` +
         `${base}:fontcolor=${hexToFfmpegColor(capStyle.color)}:` +
         `x=(w-text_w)/2:y=${y}:` +
         `enable='between(t,${f3(cap.start)},${f3(cap.end)})'[${out}];\n`;
@@ -594,16 +730,16 @@
       let chain;
       if (g.kind === 'subscribe') {
         chain = `drawbox=x=iw*0.36:y=ih*0.84:w=iw*0.28:h=ih*0.075:color=0xE62117@0.95:t=fill:${en},` +
-          `drawtext=${fontPart}text='${label || 'SUBSCRIBE'}':fontsize=${Math.round(h * 0.038)}:fontcolor=white:x=(w-text_w)/2:y=h*0.84+(h*0.075-text_h)/2:${en}`;
+          `drawtext=expansion=none:${fontPart}text='${label || 'SUBSCRIBE'}':fontsize=${Math.round(h * 0.038)}:fontcolor=white:x=(w-text_w)/2:y=h*0.84+(h*0.075-text_h)/2:${en}`;
       } else if (g.kind === 'lowerThird') {
         chain = `drawbox=x=iw*0.05:y=ih*0.78:w=iw*0.52:h=ih*0.11:color=black@0.62:t=fill:${en},` +
           `drawbox=x=iw*0.05:y=ih*0.78:w=iw*0.012:h=ih*0.11:color=0xFF8C42@1:t=fill:${en},` +
-          `drawtext=${fontPart}text='${label}':fontsize=${Math.round(h * 0.045)}:fontcolor=white:x=w*0.085:y=h*0.78+(h*0.11-text_h)/2:${en}`;
+          `drawtext=expansion=none:${fontPart}text='${label}':fontsize=${Math.round(h * 0.045)}:fontcolor=white:x=w*0.085:y=h*0.78+(h*0.11-text_h)/2:${en}`;
       } else if (g.kind === 'circle') {
         chain = `drawbox=x=iw*0.38:y=ih*0.30:w=iw*0.24:h=ih*0.34:color=0xFFB020@0.95:t=${Math.max(3, Math.round(h * 0.008))}:${en}`;
       } else { // arrow
-        chain = `drawtext=${fontPart}text='---->':fontsize=${Math.round(h * 0.09)}:fontcolor=0xFFB020:borderw=2:bordercolor=black@0.6:x=w*0.62:y=h*0.72:${en}` +
-          (label ? `,drawtext=${fontPart}text='${label}':fontsize=${Math.round(h * 0.04)}:fontcolor=white:x=w*0.62:y=h*0.83:${en}` : '');
+        chain = `drawtext=expansion=none:${fontPart}text='---->':fontsize=${Math.round(h * 0.09)}:fontcolor=0xFFB020:borderw=2:bordercolor=black@0.6:x=w*0.62:y=h*0.72:${en}` +
+          (label ? `,drawtext=expansion=none:${fontPart}text='${label}':fontsize=${Math.round(h * 0.04)}:fontcolor=white:x=w*0.62:y=h*0.83:${en}` : '');
       }
       graph += `[${vLabel}]${chain}[${out}];\n`;
       vLabel = out;
@@ -614,7 +750,7 @@
       const fades = audioFadeFilters(project.musicFadeIn, project.musicFadeOut, total);
       const fadePart = fades.length ? ',' + fades.join(',') : '';
       graph += `[${musicInput}:a]atrim=0:${f3(total)},asetpts=PTS-STARTPTS,` +
-        `volume=${(project.musicVolume ?? 0.5).toFixed(3)}${fadePart},aresample=48000,` +
+        `volume=${clamp(num(project.musicVolume, 0.5), 0, 2).toFixed(3)}${fadePart},aresample=48000,` +
         `aformat=sample_fmts=fltp:channel_layouts=stereo[mus];\n` +
         (project.musicDucking
           ? `[acat]asplit=2[acatmain][acatside];\n` +
@@ -622,6 +758,22 @@
             `[acatmain][musduck]amix=inputs=2:duration=first:dropout_transition=0,volume=1.0[aout];\n`
           : `[acat][mus]amix=inputs=2:duration=first:dropout_transition=0,volume=1.0[aout];\n`);
       aLabel = 'aout';
+    }
+
+    if (audioTracks.length) {
+      const labels = [`[${aLabel}]`];
+      audioTracks.forEach((a, j) => {
+        const start = Math.max(0, num(a.start, 0));
+        const durA = Math.min(total - start, Math.max(0.1, num(a.end, start + 3) - start));
+        const delayMs = Math.round(start * 1000);
+        graph += `[${a._input}:a]atrim=start=${f3(Math.max(0, num(a.trimStart, 0)))}:end=${f3(Math.max(0, num(a.trimStart, 0)) + durA)},asetpts=PTS-STARTPTS,` +
+          `volume=${clamp(num(a.volume, 0.8), 0, 2).toFixed(3)},adelay=${delayMs}|${delayMs},` +
+          `atrim=0:${f3(total)},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[atrack${j}];\n`;
+        labels.push(`[atrack${j}]`);
+        delete a._input;
+      });
+      graph += `${labels.join('')}amix=inputs=${labels.length}:duration=first:dropout_transition=0,volume=1.0[amixed];\n`;
+      aLabel = 'amixed';
     }
 
     if (options.format === 'gif') {
@@ -648,11 +800,12 @@
   }
 
   const api = {
-    FILTER_PRESETS, GRADE_FILTERS, XFADE_NAMES, TRANSITION_NAMES,
+    FILTER_PRESETS, GRADE_FILTERS, XFADE_NAMES, TRANSITION_NAMES, TRANSITION_LABELS,
     TEXT_ANIMATIONS, EFFECT_NAMES, clamp, defaultEffects,
     defaultCaptionStyle, newClip, newProject,
     mediaById, clipDuration, effectiveTransition, totalDuration, clipStarts,
-    locate, splitAt, aspectSize, combinedEq, effectFilters, audioFadeFilters,
+    locate, splitAt, aspectSize, TEXT_POSITIONS, textXY, normalizeText,
+    shouldShowWhatsNew, overlayXY, combinedEq, effectFilters, audioFadeFilters,
     atempoChain, drawtextEscape, buildExport, fmtTime,
     parseSrt, captionsToSrt, srtTimeToSecs, secsToSrtTime, hexToFfmpegColor,
   };

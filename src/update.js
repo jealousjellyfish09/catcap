@@ -28,7 +28,7 @@ function compareVersions(a, b) {
 }
 
 function isPlaceholderRepo(repo) {
-  return !repo || !/^[\w.-]+\/[\w.-]+$/.test(repo) ||
+  return !repo || repo.includes('..') || !/^[\w.-]+\/[\w.-]+$/.test(repo) ||
     /YOUR_|OWNER|placeholder/i.test(repo);
 }
 
@@ -45,7 +45,7 @@ function parseRelease(data, platform) {
         ? assets.find((a) => /setup.*\.exe$/i.test(a.name || '')) ||
           assets.find((a) => /windows.*\.zip$/i.test(a.name || ''))
         : null) ||
-    assets.find((a) => /\.zip$/i.test(a.name || '')) || assets[0] || null;
+    assets.find((a) => /\.zip$/i.test(a.name || '')) || null;
   return {
     version: version.raw,
     name: data.name || `Catcap ${version.raw}`,
@@ -64,7 +64,7 @@ function fetchJson(url) {
       headers: { 'User-Agent': 'Catcap-Updater', 'Accept': 'application/vnd.github+json' },
     }, (res) => {
       let body = '';
-      res.on('data', (d) => { body += d; if (body.length > 2e6) req.destroy(); });
+      res.on('data', (d) => { body += d; if (body.length > 2e6) req.destroy(new Error('Update response too large')); });
       res.on('end', () => {
         if (res.statusCode !== 200) {
           return reject(new Error(`GitHub API HTTP ${res.statusCode}`));
@@ -108,5 +108,5 @@ async function checkForUpdate(options) {
   }
 }
 
-module.exports = { parseVersion, compareVersions, isPlaceholderRepo,
+module.exports = { parseVersion, compareVersions, isPlaceholderRepo, parseRelease,
                    parseRelease, checkForUpdate, fetchJson };

@@ -40,13 +40,14 @@
     });
     if (cursor < rangeEnd) keeps.push({ start: cursor, end: rangeEnd });
     const filtered = keeps.filter((k) => k.end - k.start >= minKeep);
-    return filtered.length ? filtered : keeps;
+    return filtered;
   }
   // Replace clip at index with kept-range clones. Returns count added.
   function applySilenceRemoval(project, clipIndex, silences) {
     const clip = project.clips[clipIndex];
     if (!clip) return 0;
     const keeps = keepRanges(silences, clip.trimStart, clip.trimEnd);
+    if (!keeps.length) return 0;
     if (keeps.length <= 1 &&
         Math.abs(keeps[0].start - clip.trimStart) < 0.01 &&
         Math.abs(keeps[0].end - clip.trimEnd) < 0.01) return 0;
@@ -98,7 +99,7 @@
   }
   function chaptersText(markers) {
     const sorted = [...(markers || [])]
-      .filter((m) => m.kind !== 'beat')
+      .filter((m) => m.kind !== 'beat' && Number.isFinite(Number(m.time)))
       .sort((a, b) => a.time - b.time);
     if (!sorted.length || sorted[0].time > 0.5) {
       sorted.unshift({ time: 0, label: 'Intro' });
@@ -183,7 +184,7 @@
     const tpl = TEMPLATES[key];
     if (!tpl) return false;
     project.aspect = tpl.aspect;
-    tpl.texts.forEach((t) => project.texts.push(
+    tpl.texts.filter((t) => !(project.texts || []).some((x) => x.text === t.text && x.start === t.start)).forEach((t) => project.texts.push(
       Object.assign({ id: project.nextId++ }, JSON.parse(JSON.stringify(t)))));
     project.graphics = project.graphics || [];
     (tpl.graphics || []).forEach((g) => project.graphics.push(
@@ -319,6 +320,7 @@
 
   // ---- long-to-shorts planning + extraction ----
   function planShorts(totalSeconds, captions, target) {
+    if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return [];
     target = target || 45;
     const ends = (captions || []).map((c) => c.end).sort((a, b) => a - b);
     if (totalSeconds <= target + 5) {
@@ -352,8 +354,8 @@
       const b = Math.min(range.end, cEnd);
       if (b - a < 0.15) return;
       const c = JSON.parse(JSON.stringify(clip));
-      c.trimStart = clip.trimStart + (a - cStart) * clip.speed;
-      c.trimEnd = clip.trimStart + (b - cStart) * clip.speed;
+      c.trimStart = clip.trimStart + (a - cStart) * (Number.isFinite(clip.speed) ? clip.speed : 1);
+      c.trimEnd = clip.trimStart + (b - cStart) * (Number.isFinite(clip.speed) ? clip.speed : 1);
       c.transitionToNext = 'None';
       c.reframe = c.reframe === 'Fit' || !c.reframe ? 'Center' : c.reframe;
       clips.push(c);

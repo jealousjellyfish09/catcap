@@ -20,6 +20,12 @@ function kindFromPath(p) {
 
 function probe(ffprobePath, filePath) {
   return new Promise((resolve, reject) => {
+    if (!filePath || typeof filePath !== 'string') {
+      return reject(new Error('Media path is required.'));
+    }
+    if (!fs.existsSync(filePath)) {
+      return reject(new Error(`Media file not found: ${filePath}`));
+    }
     execFile(ffprobePath, ['-v', 'error',
       '-show_entries', 'format=duration:stream=codec_type,width,height',
       '-of', 'json', filePath], { maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
@@ -35,6 +41,10 @@ function probe(ffprobePath, filePath) {
         if (s.codec_type === 'audio') hasAudio = true;
       });
       let kind = kindFromPath(filePath);
+      // Animated GIFs are video streams; -loop 1 image input fails on them.
+      if (/\.gif$/i.test(filePath) && hasVideo) kind = 'video';
+      if (!hasVideo && hasAudio) kind = 'audio';
+      if (hasVideo && kind === 'audio') kind = 'video';
       if (!kind) {
         if (hasVideo && duration > 0) kind = 'video';
         else if (hasVideo) kind = 'image';
@@ -66,19 +76,32 @@ function thumbnail(ffmpegPath, filePath, kind) {
 
 function fontFile() {
   const candidates = process.platform === 'win32'
-    ? ['C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/segoeui.ttf', 'C:/Windows/Fonts/calibri.ttf']
+    ? ['C:/Windows/Fonts/segoeui.ttf', 'C:/Windows/Fonts/Nirmala.ttc', 'C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/calibri.ttf']
     : process.platform === 'darwin'
       ? ['/System/Library/Fonts/Supplemental/Arial Bold.ttf',
          '/System/Library/Fonts/Supplemental/Arial.ttf',
          '/Library/Fonts/Arial.ttf',
          '/System/Library/Fonts/Helvetica.ttc']
-      : ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+      : ['/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf',
+         '/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf',
+         '/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf',
+         '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
          '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'];
   return candidates.find((p) => fs.existsSync(p)) || null;
 }
 
 // Export project to MP4. onProgress(0..1). Returns {promise, cancel}.
 function exportProject(ffmpegPath, project, outputPath, onProgress, options) {
+  (project.media || []).forEach((m) => {
+    if (m.path && !fs.existsSync(m.path)) {
+      throw new Error(`Media file is missing: ${m.path}. Re-import it, then export again.`);
+    }
+  });
+  (project.clips || []).forEach((c) => {
+    if (c.lutPath && !fs.existsSync(c.lutPath)) {
+      throw new Error(`LUT file is missing: ${c.lutPath}. Remove it from the clip, then export again.`);
+    }
+  });
   const { args, total } = model.buildExport(project, outputPath,
     Object.assign({ fontFile: fontFile() }, options || {}));
   const child = spawn(ffmpegPath, args, { windowsHide: true });
@@ -96,12 +119,17 @@ function exportProject(ffmpegPath, project, outputPath, onProgress, options) {
       }
     });
   });
-  child.stderr.on('data', (d) => { stderr += d.toString(); });
+  child.stderr.on('data', (d) => { stderr = (stderr + d.toString()).slice(-8000); });
   const promise = new Promise((resolve, reject) => {
     child.on('error', (e) => reject(new Error(`Could not run ffmpeg: ${e.message}`)));
     child.on('close', (code) => {
-      if (cancelled) return reject(new Error('Export cancelled.'));
-      if (code === 0) { if (onProgress) onProgress(1); resolve(outputPath); }
+      if (cancelled) { try { fs.unlinkSync(outputPath); } catch (_) {} return reject(new Error('Export cancelled.')); }
+      if (code === 0) {
+        let size = 0;
+        try { size = fs.statSync(outputPath).size; } catch (_) {}
+        if (size < 1024) return reject(new Error('Export produced an empty file. Check clip trims and media, then try again.'));
+        if (onProgress) onProgress(1); resolve(outputPath);
+      }
       else reject(new Error(`Export failed (ffmpeg exit ${code}):\n${stderr.trim().slice(-2000)}`));
     });
   });

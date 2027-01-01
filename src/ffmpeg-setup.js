@@ -56,7 +56,11 @@ function download(url, dest, onProgress, redirectsLeft = 5) {
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
         res.resume();
         if (redirectsLeft <= 0) return reject(new Error('Too many redirects downloading FFmpeg.'));
-        return resolve(download(res.headers.location, dest, onProgress, redirectsLeft - 1));
+        let next;
+        try { next = new URL(res.headers.location, url).href; }
+        catch (_) { return reject(new Error('Bad redirect downloading FFmpeg.')); }
+        if (!next.startsWith('https://')) return reject(new Error('Refused non-https FFmpeg redirect.'));
+        return resolve(download(next, dest, onProgress, redirectsLeft - 1));
       }
       if (res.statusCode !== 200) {
         res.resume();
@@ -132,6 +136,10 @@ async function extractTools(zipPath, destDir) {
 // Full first-run setup. destDir is beside Catcap.exe when writable, else
 // the app-data fallback (caller decides and passes both candidates).
 async function setupFfmpeg(candidates, onProgress, log) {
+  if (process.platform !== 'win32') {
+    throw new Error('FFmpeg is missing from this build. Reinstall Catcap; ' +
+      'the bundled FFmpeg should be inside the app.');
+  }
   const destDir = candidates.find((d) => d && isWritable(d));
   if (!destDir) {
     throw new Error('Catcap cannot write to its folder or app-data folder, so it ' +
