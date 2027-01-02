@@ -29,7 +29,7 @@ function probe(ffprobePath, filePath) {
     execFile(ffprobePath, ['-v', 'error',
       '-show_entries', 'format=duration:stream=codec_type,width,height',
       '-of', 'json', filePath], { maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) return reject(new Error(`ffprobe could not read ${path.basename(filePath)}: ${String(stderr).trim()}`));
+      if (err) return reject(new Error(`Can't read ${path.basename(filePath)} — it may be corrupt or not a video/image/audio file. Try another file.`));
       let v;
       try { v = JSON.parse(stdout); } catch (e) { return reject(new Error('Bad ffprobe output')); }
       let duration = parseFloat(v.format && v.format.duration) || 0;
@@ -92,9 +92,12 @@ function fontFile() {
 
 // Export project to MP4. onProgress(0..1). Returns {promise, cancel}.
 function exportProject(ffmpegPath, project, outputPath, onProgress, options) {
+  const usedIds = new Set([...(project.clips||[]).map(c=>c.mediaId),
+    ...(project.overlays||[]).map(o=>o.mediaId),
+    ...(project.audioTracks||[]).map(a=>a.mediaId), project.musicMediaId]);
   (project.media || []).forEach((m) => {
-    if (m.path && !fs.existsSync(m.path)) {
-      throw new Error(`Media file is missing: ${m.path}. Re-import it, then export again.`);
+    if (usedIds.has(m.id) && m.path && !fs.existsSync(m.path)) {
+      throw new Error(`Media file is missing: ${m.path}. Relink it in the Media panel, then export again.`);
     }
   });
   (project.clips || []).forEach((c) => {
@@ -130,10 +133,13 @@ function exportProject(ffmpegPath, project, outputPath, onProgress, options) {
         if (size < 1024) return reject(new Error('Export produced an empty file. Check clip trims and media, then try again.'));
         if (onProgress) onProgress(1); resolve(outputPath);
       }
-      else reject(new Error(`Export failed (ffmpeg exit ${code}):\n${stderr.trim().slice(-2000)}`));
+      else { try { fs.unlinkSync(outputPath); } catch (_) {} const e=new Error('Export failed. Check that all clips still exist and trims are valid, then try again. Details are in catcap-log.txt.'); e.ffmpegStderr=stderr; reject(e); }
     });
   });
-  return { promise, cancel: () => { cancelled = true; try { child.kill(); } catch (_) {} } };
+  let timer = null;
+  if (options && options.timeoutMs) timer = setTimeout(() => { cancelled = true; try { child.kill('SIGKILL'); } catch (_) {} }, options.timeoutMs);
+  promise.then(() => clearTimeout(timer), () => clearTimeout(timer));
+  return { promise, cancel: () => { cancelled = true; try { child.kill(); setTimeout(() => { try { child.kill('SIGKILL'); } catch (_) {} }, 3000); } catch (_) {} } };
 }
 
 module.exports = { probe, thumbnail, exportProject, fontFile, kindFromPath };

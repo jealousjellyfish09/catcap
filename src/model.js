@@ -105,7 +105,7 @@
     'shake', 'zoomPunch', 'reverse', 'freeze', 'chromaKey', 'bgBlur',
     'smoothSlow'];
 
-  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const clamp = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo; };
   const f3 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0).toFixed(3);
   const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
 
@@ -168,7 +168,9 @@
     if (!clip.transitionToNext || clip.transitionToNext === 'None') return 0;
     const shorter = Math.min(clipDuration(clip), clipDuration(project.clips[i + 1]));
     if (shorter <= 0.02) return 0;
-    return Math.min(clamp(clip.transitionDuration || 0.5, 0.2, 1.5), shorter * 0.95);
+    const req = clip.transitionDuration == null ? 0.5 : num(clip.transitionDuration, 0.5);
+    if (req <= 0) return 0;
+    return Math.min(clamp(req, 0.05, 1.5), shorter * 0.95);
   }
 
   function totalDuration(project) {
@@ -222,8 +224,8 @@
   function overlayXY(ov) {
     const scale = clamp(num(ov && ov.scale, 0.32) || 0.32, 0.08, 1);
     const presets = {
-      BottomRight: [0.97 - scale / 2, 0.92], BottomLeft: [0.03 + scale / 2, 0.92],
-      TopRight: [0.97 - scale / 2, 0.12], TopLeft: [0.03 + scale / 2, 0.12],
+      BottomRight: [0.97 - scale / 2, 0.84], BottomLeft: [0.03 + scale / 2, 0.84],
+      TopRight: [0.97 - scale / 2, 0.16], TopLeft: [0.03 + scale / 2, 0.16],
       Center: [0.5, 0.5],
     };
     const def = presets[ov && ov.position] || presets.BottomRight;
@@ -233,9 +235,14 @@
       scale,
     };
   }
+  function verParts(v){const m=String(v||'').replace(/^v/i,'').match(/^(\d+)\.(\d+)\.(\d+)/);return m?[+m[1],+m[2],+m[3]]:null;}
   function shouldShowWhatsNew(lastSeenVersion, currentVersion, disabled) {
     if (disabled || !currentVersion) return false;
-    return String(lastSeenVersion || '') !== String(currentVersion);
+    if (!lastSeenVersion) return true;
+    const a=verParts(lastSeenVersion), b=verParts(currentVersion);
+    if (!a || !b) return String(lastSeenVersion) !== String(currentVersion);
+    for (let i=0;i<3;i++){ if (b[i]!==a[i]) return b[i]>a[i]; }
+    return false;
   }
 
   // Which clip is under timeline time t, and the source time inside it.
@@ -264,6 +271,13 @@
     const second = JSON.parse(JSON.stringify(clip));
     second.id = project.nextId++;
     second.trimStart = loc.sourceTime;
+    // Splitting inside a transition overlap would re-clamp and grow total
+    // duration; drop the incoming transition on the second part instead.
+    const starts0 = clipStarts(project);
+    const prevOverlap = loc.index > 0 ? effectiveTransition(project, loc.index - 1) : 0;
+    if (prevOverlap > 0 && t < starts0[loc.index] + prevOverlap && project.clips[loc.index-1]) {
+      project.clips[loc.index-1].transitionToNext = 'None';
+    }
     second.audioFadeIn = 0;
     clip.trimEnd = loc.sourceTime;
     clip.transitionToNext = 'None';
@@ -334,6 +348,7 @@
   }
 
   function atempoChain(speed) {
+    speed = clamp(num(speed, 1) || 1, 0.1, 4);
     let remaining = speed;
     const parts = [];
     while (remaining > 2.0) { parts.push('atempo=2.0'); remaining /= 2.0; }
@@ -351,9 +366,12 @@
   }
 
   function srtTimeToSecs(t) {
-    const m = String(t).trim().match(/^(\d+):(\d{1,2}):(\d{1,2})[,.](\d{1,3})$/);
-    if (!m) return null;
-    return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4].padEnd(3, '0')) / 1000;
+    const str = String(t).trim().split(/\s+/)[0];
+    let m = str.match(/^(\d+):(\d{1,2}):(\d{1,2})[,.](\d{1,3})$/);
+    if (m) return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4].padEnd(3, '0')) / 1000;
+    m = str.match(/^(\d{1,3}):(\d{1,2})[,.](\d{1,3})$/);
+    if (m) return (+m[1]) * 60 + (+m[2]) + (+m[3].padEnd(3, '0')) / 1000;
+    return null;
   }
   function secsToSrtTime(s) {
     s = Math.max(0, s || 0);
@@ -380,8 +398,10 @@
     return out.sort((x, y) => x.start - y.start);
   }
   function captionsToSrt(captions) {
-    return (captions || []).map((c, i) =>
-      `${i + 1}\n${secsToSrtTime(c.start)} --> ${secsToSrtTime(c.end)}\n${c.text}\n`
+    const clean = (captions || []).filter((c) => c && typeof c === 'object' &&
+      String(c.text || '').trim() && num(c.end, 0) > num(c.start, 0));
+    return clean.map((c, i) =>
+      `${i + 1}\n${secsToSrtTime(c.start)} --> ${secsToSrtTime(c.end)}\n${String(c.text).trim()}\n`
     ).join('\n');
   }
   function hexToFfmpegColor(c, fallback) {
@@ -391,10 +411,82 @@
     return fallback || '0xFFFFFF';
   }
 
+
+  // Repair a project from disk/MCP/hand-editing: arrays of objects, numeric
+  // fields, unique nextId, trims clamped to source duration (images capped).
+  function sanitizeProject(project) {
+    if (!project || typeof project !== 'object') throw new Error('That file is not a Catcap project.');
+    const base = newProject();
+    Object.keys(base).forEach((k) => { if (project[k] === undefined) project[k] = base[k]; });
+    ['media','clips','texts','captions','overlays','markers','graphics','audioTracks'].forEach((k) => {
+      project[k] = (Array.isArray(project[k]) ? project[k] : []).filter((x) => x && typeof x === 'object');
+    });
+    if (!['16:9','9:16','1:1'].includes(project.aspect)) project.aspect = '16:9';
+    if (![720,1080,1440,1920,2160].includes(Number(project.exportLongSide))) project.exportLongSide = 1080;
+    project.captionStyle = Object.assign(defaultCaptionStyle(),
+      (project.captionStyle && typeof project.captionStyle === 'object') ? project.captionStyle : {});
+    let maxId = 0;
+    [...project.media, ...project.clips, ...project.texts, ...project.captions,
+     ...project.overlays, ...project.markers, ...project.graphics, ...project.audioTracks]
+      .forEach((x) => { if (Number.isFinite(Number(x.id))) maxId = Math.max(maxId, Number(x.id)); });
+    if (!Number.isFinite(Number(project.nextId)) || Number(project.nextId) <= maxId) project.nextId = maxId + 1;
+    project.clips.forEach((clip) => {
+      const media = mediaById(project, clip.mediaId);
+      clip.speed = clamp(num(clip.speed, 1) || 1, 0.1, 4);
+      clip.volume = clamp(num(clip.volume, 1), 0, 2);
+      clip.trimStart = Math.max(0, num(clip.trimStart, 0));
+      clip.trimEnd = Math.max(clip.trimStart + 0.05, num(clip.trimEnd, clip.trimStart + 3));
+      if (media && media.kind !== 'image' && Number.isFinite(Number(media.duration)) && media.duration > 0) {
+        clip.trimStart = Math.min(clip.trimStart, Math.max(0, media.duration - 0.05));
+        clip.trimEnd = Math.min(clip.trimEnd, media.duration);
+        if (clip.trimEnd <= clip.trimStart) clip.trimEnd = Math.min(media.duration, clip.trimStart + 0.05);
+      }
+      if (media && media.kind === 'image') clip.trimEnd = Math.min(clip.trimEnd, clip.trimStart + 60);
+      if (!FILTER_PRESETS[clip.filter] && !GRADE_FILTERS[clip.filter]) clip.filter = 'None';
+      if (!TRANSITION_NAMES.includes(clip.transitionToNext)) clip.transitionToNext = 'None';
+      clip.effects = Object.assign(defaultEffects(),
+        (clip.effects && typeof clip.effects === 'object') ? clip.effects : {});
+    });
+    project.texts.forEach((t) => normalizeText(t));
+    project.captions = project.captions.filter((c) => String(c.text || '').trim() && num(c.end,0) > num(c.start,0));
+    return project;
+  }
+  // Shift timed items at/after atTime by delta; items inside a removed
+  // range [atTime, atTime-delta) when delta<0 are dropped/trimmed.
+  function retimeAfter(project, atTime, delta) {
+    if (!delta) return project;
+    const shift = (item) => {
+      if (delta < 0) {
+        const cutEnd = atTime - delta;
+        if (item.end <= atTime) return true;
+        if (item.start >= cutEnd) { item.start += delta; item.end += delta; return true; }
+        if (item.start < atTime && item.end > cutEnd) { item.end += delta; return item.end > item.start; }
+        if (item.start < atTime) { item.end = atTime; return item.end > item.start; }
+        return false;
+      }
+      if (item.start >= atTime) { item.start += delta; item.end += delta; }
+      else if (item.end > atTime) item.end += delta;
+      return true;
+    };
+    ['captions','texts','graphics','overlays','audioTracks'].forEach((k) => {
+      if (Array.isArray(project[k])) project[k] = project[k].filter((it) => it && shift(it));
+    });
+    if (Array.isArray(project.markers)) {
+      project.markers = project.markers.filter((m) => {
+        if (!m) return false;
+        if (delta < 0 && m.time >= atTime && m.time < atTime - delta) return false;
+        if (m.time >= atTime) m.time = Math.max(0, m.time + delta);
+        return true;
+      });
+    }
+    return project;
+  }
+
   // Build ffmpeg args (without program name) for exporting project to
   // outputPath. options.fontFile: path or null. Returns {args, graph, total}.
   function buildExport(project, outputPath, options) {
     options = options || {};
+    sanitizeProject(project);
     if (!project.clips.length) throw new Error('Timeline is empty. Add at least one clip first.');
     project.clips.forEach((c) => {
       if (clipDuration(c) < 0.05) throw new Error('A clip is too short or has invalid trim. Fix or delete it, then export again.');
@@ -419,6 +511,7 @@
       const media = mediaById(project, project.musicMediaId);
       if (!media) throw new Error('Music refers to missing media.');
       if (media.kind === 'image') throw new Error('Music track needs an audio or video file.');
+      if (!media.hasAudio) throw new Error('Music file has no audio track. Choose a file with sound, or remove the music.');
       args.push('-i', media.path);
       musicInput = project.clips.length;
     }
@@ -441,6 +534,7 @@
 
     const audioTracks = (project.audioTracks || []).filter((a) => {
       const m = mediaById(project, a.mediaId);
+      if (m && m.kind !== 'image' && !m.hasAudio) throw new Error('An audio track file has no audio track. Remove it or relink it to a file with sound.');
       const st = trackState['A' + (a.track || 2)] || {};
       return m && m.kind !== 'image' && num(a.start, 0) < total && !st.muted && !a.muted;
     });
@@ -458,7 +552,9 @@
         head = `color=c=black:s=${w}x${h}:r=30:d=${f3(dur)},setpts=PTS-STARTPTS`;
         graph += `${head},fps=30,setsar=1,format=yuv420p[v${i}];\n`;
         const fadesA = audioFadeFilters(clip.audioFadeIn, clip.audioFadeOut, dur);
-        graph += `[${i}:a]atrim=start=${f3(Math.max(0, num(clip.trimStart,0)))}:end=${f3(num(clip.trimEnd,0))},asetpts=PTS-STARTPTS,${atempoChain(speed)},volume=${clamp(num(clip.volume,1),0,2).toFixed(3)}${fadesA.length ? ',' + fadesA.join(',') : ''},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a${i}];\n`;
+        const atA = clip.audioTools || {};
+        const atPartA = [atA.noiseReduce ? 'afftdn=nf=-25' : '', atA.voiceEnhance ? 'highpass=f=90,acompressor=threshold=-18dB:ratio=3:attack=5:release=120,equalizer=f=3000:t=q:w=1:g=3' : '', atA.normalize ? 'loudnorm=I=-16:TP=-1.5:LRA=11' : ''].filter(Boolean);
+        graph += `[${i}:a]atrim=start=${f3(Math.max(0, num(clip.trimStart,0)))}:end=${f3(num(clip.trimEnd,0))},asetpts=PTS-STARTPTS,${atempoChain(speed)},volume=${clamp(num(clip.volume,1),0,2).toFixed(3)}${atPartA.length ? ',' + atPartA.join(',') : ''}${fadesA.length ? ',' + fadesA.join(',') : ''},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a${i}];\n`;
         return;
       }
       if (fx.freeze && media.kind !== 'image') {
@@ -613,7 +709,8 @@
     (project.texts || []).forEach((rawText, j) => {
       const text = normalizeText(Object.assign({}, rawText));
       if (!String(text.text).trim()) return;
-      const fontsize = Math.round(h * text.size);
+      let fontsize = Math.round(h * text.size);
+      if (String(text.text).length * fontsize * 0.58 > w * 0.92) fontsize = Math.max(14, Math.floor(w * 0.92 / (String(text.text).length * 0.58)));
       const yBase = `h*${text.y.toFixed(3)}-text_h/2`;
       const xBase = `w*${text.x.toFixed(3)}-text_w/2`;
       const color = hexToFfmpegColor(
@@ -660,7 +757,9 @@
     // karaoke word-highlight, typewriter reveal, glow and uppercase.
     const capStyle = Object.assign(defaultCaptionStyle(), project.captionStyle || {});
     (project.captions || []).filter((c) => Number.isFinite(Number(c.start)) && Number.isFinite(Number(c.end)) && c.end > c.start).forEach((cap, j) => {
-      const fontsize = Math.round(h * clamp(capStyle.size || 0.055, 0.025, 0.12));
+      let fontsize = Math.round(h * clamp(capStyle.size || 0.055, 0.025, 0.12));
+      const capTextLen = String(cap.text || '').length;
+      if (capTextLen * fontsize * 0.58 > w * 0.92) fontsize = Math.max(14, Math.floor(w * 0.92 / (capTextLen * 0.58)));
       const y = capStyle.position === 'Top' ? 'h*0.06'
         : capStyle.position === 'Center' ? '(h-text_h)/2' : 'h-text_h-h*0.07';
       const boxAlpha = clamp(capStyle.boxOpacity ?? 0.55, 0, 1).toFixed(2);
@@ -673,7 +772,7 @@
       let text = String(cap.text || '');
       if (capStyle.uppercase) text = text.toUpperCase();
       const words = text.split(/\s+/).filter(Boolean);
-      if (capStyle.karaoke && words.length > 1) {
+      if ((capStyle.karaoke || capStyle.wordHighlight) && words.length > 1) {
         // One drawtext per word-step: full line, current word highlighted
         // by drawing the line in base color then the active word over it
         // at its estimated x offset.
@@ -794,8 +893,9 @@
 
   function fmtTime(secs) {
     if (!isFinite(secs) || secs < 0) secs = 0;
-    const m = Math.floor(secs / 60);
-    const s = secs - m * 60;
+    const totalTenths = Math.round(secs * 10);
+    const m = Math.floor(totalTenths / 600);
+    const s = (totalTenths - m * 600) / 10;
     return `${m}:${s.toFixed(1).padStart(4, '0')}`;
   }
 
@@ -807,7 +907,7 @@
     locate, splitAt, aspectSize, TEXT_POSITIONS, textXY, normalizeText,
     shouldShowWhatsNew, overlayXY, combinedEq, effectFilters, audioFadeFilters,
     atempoChain, drawtextEscape, buildExport, fmtTime,
-    parseSrt, captionsToSrt, srtTimeToSecs, secsToSrtTime, hexToFfmpegColor,
+    parseSrt, captionsToSrt, sanitizeProject, retimeAfter, srtTimeToSecs, secsToSrtTime, hexToFfmpegColor,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.CatcapModel = api;

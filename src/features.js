@@ -42,6 +42,12 @@
     const filtered = keeps.filter((k) => k.end - k.start >= minKeep);
     return filtered;
   }
+  function modelRef(m){ if(m) return m; if(typeof module!=='undefined'){try{return require('./model');}catch(_){}} return global.CatcapModel||null; }
+  function retimeAround(project, clipIndex, oldDur, newDur, m){
+    const model=modelRef(m); if(!model||!model.clipStarts||!model.retimeAfter) return;
+    const starts=model.clipStarts(project); const at=starts[clipIndex]+oldDur;
+    model.retimeAfter(project, at, newDur-oldDur);
+  }
   // Replace clip at index with kept-range clones. Returns count added.
   function applySilenceRemoval(project, clipIndex, silences) {
     const clip = project.clips[clipIndex];
@@ -60,7 +66,9 @@
       if (i < keeps.length - 1) c.audioFadeOut = 0;
       return c;
     });
+    const m=modelRef(); const oldDur=m?m.clipDuration(clip):0;
     project.clips.splice(clipIndex, 1, ...clones);
+    if(m){const nd=clones.reduce((a,c)=>a+m.clipDuration(c),0); retimeAround(project,clipIndex,oldDur,nd,m);}
     return clones.length;
   }
 
@@ -86,7 +94,9 @@
       if (i < speeds.length - 1) c.transitionToNext = 'None';
       return c;
     });
+    const m=modelRef(); const oldDur=m?m.clipDuration(clip):0;
     project.clips.splice(clipIndex, 1, ...clones);
+    if(m){const nd=clones.reduce((a,c)=>a+m.clipDuration(c),0); retimeAround(project,clipIndex,oldDur,nd,m);}
     return clones.length;
   }
 
@@ -104,14 +114,15 @@
     if (!sorted.length || sorted[0].time > 0.5) {
       sorted.unshift({ time: 0, label: 'Intro' });
     }
-    return sorted.map((m) =>
-      `${fmtChapterTime(m.time)} ${m.label || 'Chapter'}`).join('\n');
+    const seen=new Set();
+    return sorted.filter((m)=>{const t=fmtChapterTime(Math.max(0,m.time));if(seen.has(t))return false;seen.add(t);return true;})
+      .map((m) => `${fmtChapterTime(Math.max(0,m.time))} ${String(m.label||'Chapter').replace(/[\r\n]+/g,' ').trim()||'Chapter'}`).join('\n');
   }
 
   // ---- beat detection from mono PCM (Float32Array or number[]) ----
   // Energy-onset peaks: short-window RMS, peak when energy jumps.
   function detectBeats(samples, sampleRate, opts) {
-    opts = opts || {};
+    opts = opts || {}; if (!samples || !Number.isFinite(sampleRate) || sampleRate <= 0) return [];
     const hop = Math.floor(sampleRate * 0.02); // 20ms
     const energies = [];
     for (let i = 0; i + hop <= samples.length; i += hop) {
@@ -187,10 +198,10 @@
     tpl.texts.filter((t) => !(project.texts || []).some((x) => x.text === t.text && x.start === t.start)).forEach((t) => project.texts.push(
       Object.assign({ id: project.nextId++ }, JSON.parse(JSON.stringify(t)))));
     project.graphics = project.graphics || [];
-    (tpl.graphics || []).forEach((g) => project.graphics.push(
+    (tpl.graphics || []).filter((g)=>!project.graphics.some((x)=>x.kind===g.kind&&x.start===g.start&&x.text===g.text)).forEach((g) => project.graphics.push(
       Object.assign({ id: project.nextId++ }, JSON.parse(JSON.stringify(g)))));
     project.markers = project.markers || [];
-    (tpl.markers || []).forEach((m) => project.markers.push(
+    (tpl.markers || []).filter((m)=>!project.markers.some((x)=>x.time===m.time&&x.label===m.label)).forEach((m) => project.markers.push(
       Object.assign({ id: project.nextId++, kind: 'chapter' }, m)));
     return true;
   }
@@ -263,6 +274,8 @@
     });
     if (!newClips.length) return 0;
     project.clips = newClips;
+    const m=modelRef(model);
+    if(m&&m.retimeAfter){[...ranges].sort((a,b)=>b.start-a.start).forEach((r)=>m.retimeAfter(project,r.start,-(r.end-r.start)));}
     return cut;
   }
 
@@ -289,6 +302,7 @@
   // ---- one-click Polish ----
   function polishProject(project) {
     const done = [];
+    if (!project.clips || !project.clips.length) return done;
     let audio = 0, graded = 0;
     project.clips.forEach((clip) => {
       clip.audioTools = Object.assign({}, clip.audioTools,
@@ -321,7 +335,7 @@
   // ---- long-to-shorts planning + extraction ----
   function planShorts(totalSeconds, captions, target) {
     if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return [];
-    target = target || 45;
+    target = Number.isFinite(Number(target)) && Number(target) >= 10 ? Number(target) : 45;
     const ends = (captions || []).map((c) => c.end).sort((a, b) => a - b);
     if (totalSeconds <= target + 5) {
       return [{ start: 0, end: Math.round(totalSeconds * 10) / 10 }];
@@ -370,7 +384,8 @@
     copy.captions = shift(project.captions);
     copy.texts = shift(project.texts);
     copy.graphics = shift(project.graphics);
-    copy.overlays = shift(project.overlays);
+    copy.overlays = shift(project.overlays).map((o,i)=>{const orig=(project.overlays||[]).filter((x)=>x.end>range.start&&x.start<range.end)[i]; if(orig&&orig.start<range.start) o.trimStart=(orig.trimStart||0)+(range.start-orig.start); return o;});
+    copy.audioTracks = shift(project.audioTracks).map((a,i)=>{const orig=(project.audioTracks||[]).filter((x)=>x.end>range.start&&x.start<range.end)[i]; if(orig&&orig.start<range.start) a.trimStart=(orig.trimStart||0)+(range.start-orig.start); return a;});
     copy.markers = [];
     return copy;
   }

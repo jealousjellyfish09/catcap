@@ -14,7 +14,7 @@
     if (!url) return false;
     try {
       const parsed = new URL(url);
-      return parsed.protocol === 'https:' && parsed.hostname.includes('.');
+      return parsed.protocol === 'https:' && parsed.hostname.includes('.') && !parsed.username && !parsed.password;
     } catch (_) { return false; }
   }
   // First valid candidate wins; always falls back to the default, so the

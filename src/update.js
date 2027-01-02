@@ -24,7 +24,8 @@ function compareVersions(a, b) {
   if (va.pre === vb.pre) return 0;
   if (!va.pre) return 1;          // release > prerelease
   if (!vb.pre) return -1;
-  return va.pre > vb.pre ? 1 : -1;
+  const pa=va.pre.split('.'),pb=vb.pre.split('.');
+  for(let i=0;i<Math.max(pa.length,pb.length);i++){const x=pa[i],y=pb[i];if(x===undefined)return -1;if(y===undefined)return 1;const nx=/^\d+$/.test(x),ny=/^\d+$/.test(y);if(nx&&ny&&+x!==+y)return +x>+y?1:-1;if(x!==y)return x>y?1:-1;} return 0;
 }
 
 function isPlaceholderRepo(repo) {
@@ -53,8 +54,7 @@ function parseRelease(data, platform) {
       : platform === 'win32'
         ? assets.find((a) => /setup.*\.exe$/i.test(a.name || '')) ||
           assets.find((a) => /windows.*\.zip$/i.test(a.name || ''))
-        : null) ||
-    assets.find((a) => /\.zip$/i.test(a.name || '')) || null;
+        : !platform ? assets.find((a) => /\.zip$/i.test(a.name || '')) : null) || null; // explicit platform = strict
   return {
     version: version.raw,
     name: data.name || `Catcap ${version.raw}`,
@@ -107,6 +107,7 @@ async function checkForUpdate(options) {
     const release = parseRelease(data, opts.platform || process.platform);
     if (!release) return { status: 'error', error: 'Could not parse release info' };
     const skipped = parseVersion(opts.skippedVersion) ? opts.skippedVersion : null;
+    if (!parseVersion(opts.currentVersion)) return { status: 'error', error: 'Installed version is unreadable; reinstall Catcap to fix updates.', release };
     if (compareVersions(release.version, opts.currentVersion) <= 0) {
       return { status: 'current', currentVersion: opts.currentVersion, release,
                clearSkipped: Boolean(skipped &&
