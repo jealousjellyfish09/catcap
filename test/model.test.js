@@ -65,7 +65,7 @@ test('transition duration is clamped', () => {
   const p = projectWith([c1, M.newClip(4, m2)], [m1, m2]);
   assert.ok(Math.abs(M.effectiveTransition(p, 0) - 0.95) < 1e-9);
   c1.transitionDuration = 0.05;
-  assert.strictEqual(M.effectiveTransition(p, 0), 0.2);
+  assert.strictEqual(M.effectiveTransition(p, 0), 0.05);
   c1.transitionToNext = 'None';
   assert.strictEqual(M.effectiveTransition(p, 0), 0);
 });

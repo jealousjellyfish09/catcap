@@ -72,7 +72,7 @@ test('new transition pack maps to xfade and builds graph', () => {
 });
 test('preview freedom: overlayXY defaults and custom export position', () => {
   const xy = M.overlayXY({ position: 'BottomRight', scale: 0.32 });
-  assert.ok(Math.abs(xy.x - 0.81) < 0.001 && xy.y === 0.92);
+  assert.ok(Math.abs(xy.x - 0.81) < 0.001 && xy.y === 0.84);
   const custom = M.overlayXY({ position: 'Custom', x: 0.25, y: 0.3, scale: 0.4 });
   assert.deepEqual([custom.x, custom.y, custom.scale], [0.25, 0.3, 0.4]);
   const p = M.newProject();

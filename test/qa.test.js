@@ -102,7 +102,7 @@ test('MCP guards: missing mediaPath, malformed project, no overwrite', async () 
   await assert.rejects(mcpTools.tools.create_project({ projectPath: proj }),
     /already exists/);
   await assert.rejects(mcpTools.tools.add_clip({ projectPath: proj }),
-    /Media path is required/);
+    /mediaPath is required/);
   await assert.rejects(mcpTools.tools.add_captions({ projectPath: proj }),
     /Provide captions/);
   const bad = path.join(dir, 'bad.json');
