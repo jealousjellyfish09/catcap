@@ -38,9 +38,11 @@ async function handle(msg) {
       case 'tools/call': {
         const name = params && params.name;
         const fn = tools[name];
+        const args = params && params.arguments;
+        if (args != null && (typeof args !== 'object' || Array.isArray(args))) return error(id, -32602, 'arguments must be an object of named parameters.');
         if (!fn) return error(id, -32602, `Unknown tool: ${name}`);
         try {
-          const value = await fn((params && params.arguments) || {});
+          const value = await fn(args || {});
           return result(id, {
             content: [{ type: 'text', text: JSON.stringify(value, null, 2) }],
             structuredContent: value,
@@ -70,5 +72,6 @@ rl.on('line', (line) => {
   let msg;
   try { msg = JSON.parse(trimmed); }
   catch (_) { return error(null, -32700, 'Parse error'); }
+  if (Array.isArray(msg)) { msg.forEach((m) => { queue = queue.then(() => handle(m)); }); return; }
   queue = queue.then(() => handle(msg));
 });
