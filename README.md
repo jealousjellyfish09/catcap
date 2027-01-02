@@ -12,7 +12,7 @@ Plus MCP: let Claude, Cursor, VS Code, Windsurf or any AI edit for you.</p>
 
 ## Download
 
-Download **`Catcap-Setup-0.6.0.exe`** from
+Download **`Catcap-Setup-0.7.0.exe`** from
 [Releases](https://github.com/jealousjellyfish09/catcap/releases) and
 install it like any Windows app (Start Menu + Desktop shortcut,
 uninstaller included, per-user install — no admin needed). A portable
@@ -21,7 +21,7 @@ whisper.cpp auto-captions engine are bundled**, so Catcap works offline
 from the first launch. The installer is unsigned, so Windows SmartScreen
 may warn once (*More info → Run anyway*).
 
-**Mac (Apple Silicon):** download `Catcap-Mac-0.6.0.zip` from Releases,
+**Mac (Apple Silicon):** download `Catcap-Mac-0.7.0.zip` from Releases,
 drag `Catcap.app` to Applications, then right-click → Open on first
 launch (unsigned, donation-funded — see README-MAC.txt in the zip).
 FFmpeg and the captions model are bundled; Intel Macs not yet.
@@ -65,6 +65,23 @@ optional Patreon donations keep it alive. Full honest comparison in
 | Watermark / 4K | Never / free | Pro assets / Pro | No / paid | Free tier / paid | No / included |
 | Account + upload | None | Yes | Yes | Yes | Yes |
 | AI editing via MCP | **Any client** | No | No | No | No |
+
+## What's new in 0.7.0
+
+- **Full audit release** — every MCP tool and app feature traced and
+  tested. MCP now rejects bad input with clear errors instead of
+  silently storing it, never wipes captions on a bad SRT, and refuses
+  to overwrite your project/source files on export.
+- **Retiming fixed** — deleting a clip, removing silence/fillers or
+  applying a speed ramp now shifts captions, text, graphics, overlays
+  and markers to match.
+- **Preview honesty** — all overlay tracks and graphics preview
+  stacked like the export; caption position/uppercase/word-highlight
+  match export; long captions shrink to fit.
+- **Friendlier** — shortcuts no longer fire behind modals, caption
+  language picker (Auto/English/বাংলা…), confirm before replacing
+  captions, folder import goes to the media bin, clearer quality
+  labels, honest copy/update feedback.
 
 ## What's new in 0.6.0
 

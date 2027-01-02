@@ -312,7 +312,10 @@ ipcMain.handle('media:import-folder', async () => {
     }
   };
   walk(result.filePaths[0], 0);
-  return probeFiles(found.sort());
+  const res = await probeFiles(found.sort());
+  if (found.length >= 300) res.errors.push('Folder has more than 300 media files — imported the first 300.');
+  res.folderImport = true;
+  return res;
 });
 ipcMain.handle('media:relink', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
@@ -340,12 +343,15 @@ ipcMain.handle('project:open', async () => {
     filters: [{ name: 'Catcap project', extensions: ['json'] }],
   });
   if (result.canceled || !result.filePaths.length) return { opened: false };
-  const raw = fs.readFileSync(result.filePaths[0], 'utf8');
-  const project = JSON.parse(raw);
-  if (!project || typeof project !== 'object' || !Array.isArray(project.media) ||
-      !Array.isArray(project.clips)) {
+  const raw = fs.readFileSync(result.filePaths[0], 'utf8').replace(/^\uFEFF/, '');
+  let project;
+  try { project = JSON.parse(raw); }
+  catch (_) { throw new Error('That project file is damaged (not valid JSON). Open a backup or start a new project.'); }
+  if (!project || typeof project !== 'object' || Array.isArray(project) ||
+      !Array.isArray(project.media) || !Array.isArray(project.clips)) {
     throw new Error('That file is not a Catcap project.');
   }
+  project = model.sanitizeProject(project);
   // Refresh file URLs for preview playback.
   (project.media || []).forEach((m) => { if (m.path) m.url = pathToFileURL(m.path).href; });
   log(`Project opened from ${result.filePaths[0]}`);
@@ -394,8 +400,9 @@ ipcMain.handle('export:batch', async (event, project) => {
     copy.aspect = preset.aspect; copy.exportLongSide = preset.longSide;
     const out = path.join(dir, `${base}-${key}.mp4`);
     log(`Batch export ${key} -> ${out}`);
+    const idx = outputs.length;
     activeExport = exporter.exportProject(ffmpeg, copy, out, (fraction) => {
-      if (!event.sender.isDestroyed()) event.sender.send('export:progress', fraction);
+      if (!event.sender.isDestroyed()) event.sender.send('export:progress', (idx + fraction) / 3);
     });
     await activeExport.promise;
     outputs.push(out);
@@ -424,7 +431,7 @@ ipcMain.handle('export:shorts', async (event, project) => {
     const out = path.join(dir, `${base}-short-${i + 1}.mp4`);
     log(`Short ${i + 1}/${ranges.length} ${ranges[i].start}-${ranges[i].end}s -> ${out}`);
     activeExport = exporter.exportProject(ffmpeg, short, out, (fraction) => {
-      if (!event.sender.isDestroyed()) event.sender.send('export:progress', fraction);
+      if (!event.sender.isDestroyed()) event.sender.send('export:progress', (i + fraction) / ranges.length);
     });
     await activeExport.promise;
     outputs.push(out);
@@ -485,7 +492,15 @@ ipcMain.handle('settings:set', (_e, patch) => {
     allowed.whatsNewDisabled = patch.whatsNewDisabled;
   }
   if (patch && patch.layout && typeof patch.layout === 'object') {
-    allowed.layout = patch.layout;
+    const L = patch.layout; const clean = {};
+    const clampN = (v, lo, hi) => Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : undefined;
+    if (clampN(L.mediaW, 180, 520) !== undefined) clean.mediaW = clampN(L.mediaW, 180, 520);
+    if (clampN(L.inspectorW, 220, 560) !== undefined) clean.inspectorW = clampN(L.inspectorW, 220, 560);
+    if (clampN(L.timelineH, 140, 520) !== undefined) clean.timelineH = clampN(L.timelineH, 140, 520);
+    if (clampN(L.thumbSize, 64, 220) !== undefined) clean.thumbSize = clampN(L.thumbSize, 64, 220);
+    if (clampN(L.trackH, 36, 110) !== undefined) clean.trackH = clampN(L.trackH, 36, 110);
+    if (typeof L.mediaView === 'string') clean.mediaView = L.mediaView === 'list' ? 'list' : 'grid';
+    allowed.layout = clean;
   }
   let error = repoError;
   if (patch && typeof patch.donateUrl === 'string') {
@@ -624,11 +639,11 @@ ipcMain.handle('captions:auto', async (_e, project, language) => {
   const w = captionsEngine.whisperPaths(whisperDirs());
   if (!w.ready) throw new Error('Auto-captions engine is not bundled in this build.');
   const starts = model.clipStarts(project);
-  const cues = [];
+  const cues = []; const warnings = [];
   for (let i = 0; i < project.clips.length; i++) {
     const clip = project.clips[i];
     const media = model.mediaById(project, clip.mediaId);
-    if (!media || media.kind !== 'video' || !media.hasAudio) continue;
+    if (!media || !media.hasAudio || media.kind === 'image') { if (media) warnings.push(`${media.name}: no audio to transcribe`); continue; }
     log(`Auto-captions: transcribing ${media.name}`);
     let src;
     try {
@@ -636,7 +651,7 @@ ipcMain.handle('captions:auto', async (_e, project, language) => {
         ffmpeg, whisperCli: w.cli, modelFile: w.modelFile,
         mediaPath: media.path, language: language || 'auto',
       });
-    } catch (e) { log(`Auto-captions skipped ${media.name}: ${e.message}`); continue; }
+    } catch (e) { log(`Auto-captions skipped ${media.name}: ${e.message}`); warnings.push(`${media.name}: transcription failed`); continue; }
     src.forEach((cue) => {
       const a = Math.max(cue.start, clip.trimStart);
       const b = Math.min(cue.end, clip.trimEnd);
@@ -650,7 +665,7 @@ ipcMain.handle('captions:auto', async (_e, project, language) => {
   }
   cues.sort((x, y) => x.start - y.start);
   log(`Auto-captions: ${cues.length} cues`);
-  return { cues };
+  return { cues, warnings };
 });
 ipcMain.handle('captions:import-srt', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {

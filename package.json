@@ -6,10 +6,10 @@
   "scripts": {
     "self-test": "node scripts/self-test.js",
     "start": "electron .",
-    "test": "node --test test/model.test.js test/history.test.js test/update.test.js test/donate.test.js test/effects.test.js test/mcp.test.js test/mcp-clients.test.js test/features.test.js test/qa.test.js test/text-whatsnew.test.js",
+    "test": "node --test test/model.test.js test/history.test.js test/update.test.js test/donate.test.js test/effects.test.js test/mcp.test.js test/mcp-clients.test.js test/features.test.js test/qa.test.js test/text-whatsnew.test.js test/audit070.test.js",
     "mcp": "node mcp/server.js"
   },
-  "version": "0.6.2",
+  "version": "0.7.0",
   "catcap": {
     "updateRepo": "jealousjellyfish09/catcap",
     "donateUrl": "https://www.patreon.com/cw/jealousjellyfish09"
