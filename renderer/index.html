@@ -67,10 +67,11 @@
       </select>
       <label class="field-label" for="sel-quality">Quality</label>
       <select id="sel-quality" class="select" title="Export resolution">
-        <option value="720">720p</option>
-        <option value="1080" selected>1080p</option>
-        <option value="1920">Full HD 1080p</option>
-        <option value="2160">2160p (4K)</option>
+        <option value="720">720 (long side)</option>
+        <option value="1080" selected>1080 (long side)</option>
+        <option value="1440">1440 (long side)</option>
+        <option value="1920">1920 · Full HD</option>
+        <option value="2160">2160 · 4K</option>
       </select>
     </div>
     <div class="topbar-divider"></div>
@@ -790,6 +791,16 @@
         <h3>Captions</h3>
         <p class="muted small">Free offline auto-captions (whisper.cpp).
            Edit any line, style it, burn it into the export or save .srt.</p>
+        <div class="row">
+          <label for="cap-language">Speech language</label>
+          <select id="cap-language" class="select" title="Language spoken in the video">
+            <option value="auto" selected>Auto-detect</option>
+            <option value="en">English</option>
+            <option value="bn">বাংলা (Bengali)</option>
+            <option value="hi">Hindi</option>
+            <option value="ur">Urdu</option>
+          </select>
+        </div>
         <div class="btn-row">
           <button id="btn-auto-captions" class="btn btn-primary">Auto-captions</button>
           <button id="btn-import-srt" class="btn btn-subtle">Import .srt</button>
@@ -803,7 +814,7 @@
           <label for="cap-size">Size</label>
           <input id="cap-size" type="range" min="0.03" max="0.1" step="0.005" value="0.055">
         </div>
-        <label class="switch-row"><span>Word highlight (preview)</span>
+        <label class="switch-row"><span>Word highlight</span>
           <input type="checkbox" id="cap-word-highlight" checked><span class="switch"></span></label>
         <div id="caption-list" class="caption-list"></div>
       </section>
@@ -858,7 +869,7 @@
           <div id="timeline-ruler" class="timeline-ruler"></div>
           <div id="timeline-track" class="timeline-track"></div>
           <div id="titles-lane" class="role-lane titles-lane"></div>
-          <div id="overlay-lane" class="role-lane overlay-lane"></div>
+          <div id="overlay-lane" class="role-lane overlay-lane" data-track="2" data-kind="video" title="V2 overlay track — drag blocks to move"></div>
           <div id="music-lane" class="music-lane"></div>
           <div id="extra-lanes"></div>
           <div id="skim-line" class="skim-line hidden"></div>

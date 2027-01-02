@@ -105,7 +105,7 @@ function restoreSnapshot(snap) {
   const thumbs = {};
   project.media.forEach((m) => { if (m.thumbnail) thumbs[m.id] = m.thumbnail; });
   restoring = true;
-  project = Object.assign(M.newProject(), JSON.parse(snap));
+  project = M.sanitizeProject(Object.assign(M.newProject(), JSON.parse(snap)));
   project.media.forEach((m) => { if (thumbs[m.id]) m.thumbnail = thumbs[m.id]; });
   project.clips.forEach((c) => {
     c.effects = Object.assign(M.defaultEffects(), c.effects || {});
@@ -132,6 +132,8 @@ function restoreSnapshot(snap) {
     selectedClipId = project.clips.length ? project.clips[0].id : null;
   }
   if (!project.texts.some((t) => t.id === selectedTextId)) selectedTextId = null;
+  mediaSel.forEach((id) => { if (!project.media.some((m) => m.id === id)) mediaSel.delete(id); });
+  if (typeof selectedOverlayId !== 'undefined' && !(project.overlays||[]).some((o)=>o.id===selectedOverlayId)) selectedOverlayId = null;
   playhead = M.clamp(playhead, 0, total());
   currentClipIndex = -1;
   $('sel-aspect').value = project.aspect;
@@ -207,9 +209,9 @@ function showApp() {
             (parsed.media && parsed.media.length)) {
           restoreSnapshot(auto);
           history.reset(snapshotProject());
-          savedSnapshot = null;
+          savedSnapshot = '__recovered__';
           updateHistoryButtons(); updateDirtyUI();
-          setStatus('Recovered your autosaved project.', false, true);
+          setStatus('Recovered your autosaved project — Save to keep it as a file.', false, true);
           renderAll(); syncPreview(true);
           if (!showApp._v3) { showApp._v3 = true; initV3(); }
           return;
@@ -251,12 +253,22 @@ $('setup-download').addEventListener('click', async () => {
 });
 
 // ---------- media bin ----------
+let importing = false;
 async function addImported(result) {
-  (result.errors || []).forEach((e) => setStatus(e, true));
+  if ((result.errors || []).length) {
+    toast(result.errors.length === 1 ? result.errors[0]
+      : `${result.errors.length} files had problems: ${result.errors[0]}`, true);
+  }
+  let dupes = 0;
   for (const item of result.items || []) {
+    if (project.media.some((m) => m.path && m.path === item.path)) { dupes++; continue; }
     item.id = project.nextId++;
     project.media.push(item);
-    if (item.kind !== 'audio') addClipForMedia(item);
+    if (!result.folderImport && item.kind !== 'audio') addClipForMedia(item);
+  }
+  if (dupes) toast(`${dupes} file(s) already in the media bin — skipped.`);
+  if (result.folderImport && (result.items || []).length) {
+    toast('Folder imported to media bin. Select files and use “Add selected” to put them on the timeline.');
   }
   if ((result.items || []).length) {
     setStatus(`Imported ${result.items.length} file(s).`, false, true);
@@ -276,8 +288,11 @@ function addClipForMedia(media) {
   selectedClipId = clip.id;
 }
 $('btn-import').addEventListener('click', async () => {
-  try { addImported(await window.catcap.importDialog()); }
-  catch (e) { setStatus(e.message, true); }
+  if (importing) return; importing = true;
+  const btn = $('btn-import'); btn.disabled = true; setStatus('Importing…');
+  try { await addImported(await window.catcap.importDialog()); }
+  catch (e) { setStatus(e.message, true, true); }
+  finally { importing = false; btn.disabled = false; }
 });
 ['dragenter', 'dragover'].forEach((ev) => document.addEventListener(ev, (e) => {
   e.preventDefault(); document.body.classList.add('dragging');
@@ -303,7 +318,7 @@ function visibleMedia() {
   let list = project.media.filter((m) => !q ||
     m.name.toLowerCase().includes(q) ||
     String(m.tag || '').toLowerCase().includes(q) ||
-    m.kind.includes(q));
+    m.kind.includes(q) || String(m.path || '').toLowerCase().includes(q));
   const by = {
     name: (a, b) => a.name.localeCompare(b.name),
     duration: (a, b) => (b.duration || 0) - (a.duration || 0),
@@ -317,7 +332,7 @@ function visibleMedia() {
 }
 function checkMissingMedia() {
   const paths = project.media.map((m) => m.path)
-    .filter((x) => x && /[\\/]/.test(x) && !(x in mediaMissing));
+    .filter((x) => x && /[\\/]/.test(x));
   if (!paths.length || !window.catcap.mediaExists) return;
   window.catcap.mediaExists(paths).then((exists) => {
     let changed = false;
@@ -371,11 +386,18 @@ function renderMediaInfo() {
       const res = await window.catcap.relinkMedia();
       const item = res && res.items && res.items[0];
       if (!item) return;
-      Object.assign(media, { path: item.path, url: item.url,
+      const oldPath = media.path;
+      Object.assign(media, { path: item.path, url: item.url, kind: item.kind,
         duration: item.duration, width: item.width, height: item.height,
         hasAudio: item.hasAudio, thumbnail: item.thumbnail,
         mtime: item.mtime, sizeBytes: item.sizeBytes });
-      delete mediaMissing[media.path];
+      delete mediaMissing[oldPath]; mediaMissing[media.path] = false;
+      project.clips.filter((c) => c.mediaId === media.id).forEach((c) => {
+        if (media.kind !== 'image') {
+          c.trimStart = Math.min(c.trimStart, Math.max(0, media.duration - 0.05));
+          c.trimEnd = Math.min(Math.max(c.trimStart + 0.05, c.trimEnd), media.duration);
+        }
+      });
       renderAll(); syncPreview(true);
       setStatus('Media relinked: ' + media.name, false, true);
     } catch (e) { setStatus(e.message, true, true); }
@@ -867,9 +889,47 @@ function renderPreviewOverlay() {
   if (!ovEl) return;
   const t = previewTime();
   const st = project.trackState || {};
-  const active = (project.overlays || [])
+  const actives = (project.overlays || [])
     .filter((o) => t >= o.start && t < o.end && !(st['V' + (o.track || 2)] || {}).hidden)
-    .sort((a, b) => (b.track || 2) - (a.track || 2))[0];
+    .sort((a, b) => (a.track || 2) - (b.track || 2));
+  // Stack every active overlay (export composites all tracks).
+  let stack = $('preview-overlay-stack');
+  if (!stack) { stack = document.createElement('div'); stack.id = 'preview-overlay-stack';
+    stack.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
+    $('stage').appendChild(stack); }
+  const topId = actives.length ? actives[actives.length - 1].id : null;
+  [...stack.children].forEach((ch) => { if (!actives.some((o) => String(o.id) === ch.dataset.ovStackId)) ch.remove(); });
+  actives.filter((o) => o.id !== topId).forEach((o) => {
+    const m = M.mediaById(project, o.mediaId); if (!m || !m.url) return;
+    let el = stack.querySelector(`[data-ov-stack-id="${o.id}"]`);
+    if (!el) { el = document.createElement(m.kind === 'image' ? 'img' : 'video');
+      el.dataset.ovStackId = String(o.id); el.muted = true; el.playsInline = true;
+      el.style.cssText = 'position:absolute;transform:translate(-50%,-50%)'; stack.appendChild(el); }
+    const xy = M.overlayXY(o);
+    el.style.width = (xy.scale * 100) + '%'; el.style.left = (xy.x * 100) + '%'; el.style.top = (xy.y * 100) + '%';
+    if (el.getAttribute('src') !== m.url) el.src = m.url;
+    if (m.kind !== 'image') { const want = (o.trimStart || 0) + (t - o.start);
+      if (Math.abs(el.currentTime - want) > 0.35) { try { el.currentTime = want; } catch (_) {} }
+      if (playing && el.paused) el.play().catch(() => {}); if (!playing && !el.paused) el.pause(); }
+  });
+  // Graphics preview (subscribe/lower-third/arrow/circle badges).
+  let gfx = $('preview-graphics');
+  if (!gfx) { gfx = document.createElement('div'); gfx.id = 'preview-graphics';
+    gfx.style.cssText = 'position:absolute;inset:0;pointer-events:none'; $('stage').appendChild(gfx); }
+  gfx.innerHTML = '';
+  (project.graphics || []).filter((g) => t >= g.start && t < g.end).forEach((g) => {
+    const d = document.createElement('div');
+    d.textContent = g.kind === 'arrow' ? '---->' + (g.text ? ' ' + g.text : '') : (g.text || (g.kind === 'subscribe' ? 'SUBSCRIBE' : ''));
+    d.style.cssText = g.kind === 'subscribe'
+      ? 'position:absolute;left:36%;top:84%;width:28%;height:7.5%;background:#e62117;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;border-radius:4px'
+      : g.kind === 'circle'
+      ? 'position:absolute;left:38%;top:30%;width:24%;height:34%;border:4px solid #ffb020'
+      : g.kind === 'lowerThird'
+      ? 'position:absolute;left:5%;top:78%;width:52%;height:11%;background:rgba(0,0,0,.62);border-left:6px solid #ff8c42;color:#fff;display:flex;align-items:center;padding-left:3%;font-weight:600'
+      : 'position:absolute;left:62%;top:72%;color:#ffb020;font-weight:800;font-size:28px';
+    gfx.appendChild(d);
+  });
+  const active = actives[actives.length - 1];
   const handle = $('overlay-handle');
   if (!active) { ovEl.classList.add('hidden'); ovImg.classList.add('hidden');
     if (handle) handle.classList.add('hidden'); ovEl.pause(); return; }
@@ -1003,6 +1063,10 @@ function renderPreviewCaption(stageH) {
   el.style.fontSize = Math.max(12, stageH * style.size) + 'px';
   el.style.color = style.color;
   el.style.background = 'rgba(0,0,0,' + (style.boxOpacity ?? 0.55) + ')';
+  el.style.top = style.position === 'Top' ? '8%' : style.position === 'Center' ? '50%' : 'auto';
+  el.style.bottom = style.position === 'Bottom' || !style.position ? '7%' : 'auto';
+  el.style.transform = style.position === 'Center' ? 'translate(-50%,-50%)' : 'translateX(-50%)';
+  if (style.uppercase) cap = Object.assign({}, cap, { text: cap.text.toUpperCase() });
   if (style.wordHighlight) {
     const words = cap.text.split(/\s+/).filter(Boolean);
     const frac = (previewTime() - cap.start) / Math.max(0.01, cap.end - cap.start);
@@ -1081,15 +1145,15 @@ $('btn-start').addEventListener('click', () => seek(0));
 document.addEventListener('keydown', (e) => {
   const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
   const mod = e.ctrlKey || e.metaKey;
-  const modalOpen = document.querySelector('.modal:not(.hidden)');
+  const modalOpen = document.querySelector('.modal-backdrop:not(.hidden)');
   if (e.code === 'Escape') {
-    document.querySelectorAll('.modal').forEach((m) => {
-      if (m.id !== 'export-modal') m.classList.add('hidden');
+    document.querySelectorAll('.modal-backdrop').forEach((m) => {
+      if (m.id !== 'export-bar') m.classList.add('hidden');
     });
     return;
   }
   if (modalOpen) return;
-  if (typing && mod && ['KeyZ','KeyY'].includes(e.code)) return; // text undo
+  if (typing) return; // never hijack typing (incl. Ctrl+S/O/I in fields)
   if (mod && e.code === 'KeyZ') {
     e.preventDefault(); e.shiftKey ? redo() : undo(); return;
   }
@@ -1184,7 +1248,11 @@ function moveClip(dir) {
   const i = project.clips.findIndex((c) => c.id === selectedClipId);
   const j = i + dir;
   if (i < 0 || j < 0 || j >= project.clips.length) return;
+  const tI = project.clips[i].transitionToNext, tJ = project.clips[j].transitionToNext;
+  const dI = project.clips[i].transitionDuration, dJ = project.clips[j].transitionDuration;
   [project.clips[i], project.clips[j]] = [project.clips[j], project.clips[i]];
+  project.clips[i].transitionToNext = tI; project.clips[i].transitionDuration = dI;
+  project.clips[j].transitionToNext = tJ; project.clips[j].transitionDuration = dJ;
   renderAll(); syncPreview(true);
 }
 $('btn-clip-left').addEventListener('click', () => moveClip(-1));
@@ -1194,7 +1262,9 @@ $('btn-clip-dupe').addEventListener('click', () => {
   if (i < 0) return;
   const copy = JSON.parse(JSON.stringify(project.clips[i]));
   copy.id = project.nextId++;
+  copy.transitionToNext = 'None'; // transition belongs to the junction, not the copy
   project.clips.splice(i + 1, 0, copy);
+  toast('Clip duplicated. Captions/text after it were not shifted.');
   selectedClipId = copy.id;
   renderAll(); syncPreview(true);
 });
@@ -1205,19 +1275,15 @@ $('btn-clip-delete').addEventListener('click', () => {
     const removedStart = starts[idx];
     const removedDur = M.clipDuration(project.clips[idx]) -
       M.effectiveTransition(project, idx);
-    (project.captions || []).forEach((cap) => {
-      if (cap.start >= removedStart + removedDur) {
-        cap.start -= removedDur; cap.end -= removedDur;
-      }
-    });
-    project.captions = (project.captions || []).filter(
-      (cap) => cap.end > removedStart || cap.start < removedStart);
+    M.retimeAfter(project, removedStart, -removedDur);
   }
   project.clips = project.clips.filter((c) => c.id !== selectedClipId);
   playhead = M.clamp(playhead, 0, total());
-  selectedClipId = project.clips.length ? project.clips[0].id : null;
+  selectedClipId = project.clips.length
+    ? project.clips[Math.min(idx, project.clips.length - 1)].id : null;
   currentClipIndex = -1;
   renderAll(); syncPreview(true);
+  toast('Clip deleted — Ctrl+Z to undo.');
 });
 $('btn-split').addEventListener('click', () => {
   const idx = M.splitAt(project, playhead);
@@ -1310,6 +1376,7 @@ $('btn-text-delete').addEventListener('click', () => {
   project.texts = project.texts.filter((t) => t.id !== selectedTextId);
   selectedTextId = null;
   renderAll(); syncPreview(true);
+  toast('Text deleted — Ctrl+Z to undo.');
 });
 
 // ---------- music / format ----------
@@ -1334,10 +1401,8 @@ $('sel-quality').addEventListener('change', (e) => {
 });
 function applyAspect() {
   const stage = $('stage');
-  const zoom100 = stage.classList.contains('zoom-100');
   stage.className = 'stage ' + (project.aspect === '9:16' ? 'aspect-vertical'
-    : project.aspect === '1:1' ? 'aspect-square' : 'aspect-wide') +
-    (zoom100 ? ' zoom-100' : '');
+    : project.aspect === '1:1' ? 'aspect-square' : 'aspect-wide');
   renderPreviewTexts();
 }
 
@@ -1363,7 +1428,7 @@ $('btn-open').addEventListener('click', async () => {
     const res = await window.catcap.openProject();
     if (!res.opened) return;
     pause();
-    project = Object.assign(M.newProject(), res.project);
+    project = M.sanitizeProject(Object.assign(M.newProject(), res.project)); mediaSel.clear(); mediaLastClickId = null; if (typeof selectedOverlayId !== 'undefined') selectedOverlayId = null;
     project.clips.forEach((c) => {
       c.effects = Object.assign(M.defaultEffects(), c.effects || {});
       if (!c.transitionToNext) c.transitionToNext = 'None';
@@ -1401,7 +1466,10 @@ $('btn-export').addEventListener('click', async () => {
     const res = await window.catcap.exportStart(serializableProject());
     if (res.exported) setStatus('Export finished: ' + res.path, false, true);
     else setStatus('Export cancelled.', false, true);
-  } catch (e) { setStatus(e.message, true, true); }
+  } catch (e) {
+    if (/cancelled/i.test(e.message)) setStatus('Export cancelled.', false, true);
+    else setStatus(e.message, true, true);
+  }
   $('export-bar').classList.add('hidden');
   $('btn-export').disabled = false;
 });
@@ -1507,22 +1575,34 @@ function renderOverlays() {
     list.appendChild(row);
   });
 }
+let captionsRunning = false;
 async function runAutoCaptions() {
+  if (captionsRunning) return;
   if (!project.clips.length) { setStatus('Add a clip first.', true, true); return; }
-  const btn = $('btn-auto-captions');
-  btn.disabled = true; btn.textContent = 'Listening…';
+  if ((project.captions || []).length &&
+      !window.confirm(`Replace ${project.captions.length} existing caption lines with new auto-captions?`)) return;
+  captionsRunning = true;
+  const btn = $('btn-auto-captions'); const btn2 = $('btn-captions');
+  btn.disabled = true; if (btn2) btn2.disabled = true; btn.textContent = 'Listening…';
   setStatus('Auto-captions running offline (whisper.cpp)…');
   try {
-    const res = await window.catcap.captionsAuto(serializableProject(), 'auto');
+    const langEl = $('cap-language');
+    const res = await window.catcap.captionsAuto(serializableProject(), langEl ? langEl.value : 'auto');
+    if (!(res.cues || []).length) {
+      setStatus('No speech found — existing captions kept.' +
+        ((res.warnings || []).length ? ' ' + res.warnings.join('; ') : ''), true, true);
+      return;
+    }
     project.captions = (res.cues || []).map((c) =>
       ({ id: project.nextId++, start: c.start, end: c.end, text: c.text }));
+    if ((res.warnings || []).length) toast('Some clips skipped: ' + res.warnings.join('; '), true);
     setStatus(project.captions.length
       ? `Auto-captions done: ${project.captions.length} lines. Edit any line below.`
       : 'No speech found in the timeline clips.', !project.captions.length, true);
     renderAll(); syncPreview(true);
     if (project.captions.length) seek(project.captions[0].start);
   } catch (e) { setStatus(e.message, true, true); }
-  btn.disabled = false; btn.textContent = 'Auto-captions';
+  finally { captionsRunning = false; btn.disabled = false; if (btn2) btn2.disabled = false; btn.textContent = 'Auto-captions'; }
 }
 $('btn-auto-captions').addEventListener('click', runAutoCaptions);
 $('btn-captions').addEventListener('click', runAutoCaptions);
@@ -1530,6 +1610,9 @@ $('btn-import-srt').addEventListener('click', async () => {
   try {
     const res = await window.catcap.captionsImportSrt();
     if (!res.cues) return;
+    if (!res.cues.length) { setStatus('No captions found in that SRT file — existing captions kept.', true, true); return; }
+    if ((project.captions || []).length &&
+        !window.confirm(`Replace ${project.captions.length} existing caption lines with the imported SRT?`)) return;
     project.captions = res.cues.map((c) =>
       ({ id: project.nextId++, start: c.start, end: c.end, text: c.text }));
     setStatus(`Imported ${project.captions.length} caption lines.`, false, true);
@@ -1566,7 +1649,7 @@ $('btn-add-overlay').addEventListener('click', () => {
     scale: 0.32, position: 'BottomRight',
     chromaKey: false, chromaColor: '#00ff00', trimStart: c.trimStart,
   });
-  setStatus('Overlay added at playhead (export composites it; preview shows main track).', false, true);
+  setStatus('Overlay added at playhead — drag it in the preview to position.', false, true);
   renderAll();
 });
 
@@ -1639,10 +1722,12 @@ $('btn-donate-owner-toggle').addEventListener('click', () => {
 });
 $('btn-donate-copy').addEventListener('click', async () => {
   donateUrl = window.CatcapDonate.resolveDonateUrl(donateUrl);
-  try { await window.catcap.copyText(donateUrl); }
-  catch (_) { try { await navigator.clipboard.writeText(donateUrl); } catch (__) {} }
-  $('donate-status').textContent = 'Patreon link copied: ' + donateUrl;
-  toast('Patreon link copied.');
+  let copied = false;
+  try { await window.catcap.copyText(donateUrl); copied = true; }
+  catch (_) { try { await navigator.clipboard.writeText(donateUrl); copied = true; } catch (__) {} }
+  $('donate-status').textContent = copied ? 'Patreon link copied: ' + donateUrl
+    : 'Copy failed — select and copy manually: ' + donateUrl;
+  toast(copied ? 'Patreon link copied.' : 'Copy failed — copy the link manually.', !copied);
 });
 $('btn-save-donate-url').addEventListener('click', async () => {
   const url = window.CatcapDonate.normalizeDonateUrl(
@@ -1657,7 +1742,7 @@ $('btn-save-donate-url').addEventListener('click', async () => {
     if (res && res.error) { $('donate-status').textContent = res.error; return; }
     donateUrl = (res && res.donateUrl) || url;
     refreshDonateUI();
-    toast(url ? 'Patreon donate link saved.' : 'Donate link cleared.');
+    toast(url ? 'Patreon donate link saved.' : 'Reset to the default Patreon link.');
   } catch (e) { toast('Could not save donate link: ' + e.message, true); }
 });
 
@@ -2292,14 +2377,8 @@ init();
   });
 
   // --- Viewer zoom Fit / 100% ---
-  const setZoom = (full) => {
-    $('stage').classList.toggle('zoom-100', full);
-    $('btn-zoom-fit').classList.toggle('active', !full);
-    $('btn-zoom-100').classList.toggle('active', full);
-    renderPreviewTexts();
-  };
-  $('btn-zoom-fit').addEventListener('click', () => setZoom(false));
-  $('btn-zoom-100').addEventListener('click', () => setZoom(true));
+  // Viewer zoom is owned by the freedom module (transform scale);
+  // the old zoom-100 class system is retired to avoid fighting it.
 
   // --- Audio meters (preview level from clip/music volume) ---
   const meterBars = document.querySelectorAll('#audio-meters .meter-bar');
@@ -2378,12 +2457,15 @@ init();
   });
   $('btn-mcp-copy').addEventListener('click', async () => {
     const text = mcpConfigText || $('mcp-config').value;
-    try { await window.catcap.copyText(text); }
-    catch (_) { try { await navigator.clipboard.writeText(text); } catch (__) {} }
-    toast('MCP config copied. Paste it into ' +
-      (mcpClientName || 'your AI app') + ', then restart that app.');
-    $('mcp-test-result').textContent =
-      (mcpClientName || 'MCP') + ' config copied to clipboard.';
+    if (!text) { toast('Config is still loading — try again in a second.', true); return; }
+    let copied = false;
+    try { await window.catcap.copyText(text); copied = true; }
+    catch (_) { try { await navigator.clipboard.writeText(text); copied = true; } catch (__) {} }
+    toast(copied ? 'MCP config copied. Paste it into ' + (mcpClientName || 'your AI app') + ', then restart that app.'
+      : 'Copy failed — select the config text and copy manually.', !copied);
+    $('mcp-test-result').textContent = copied
+      ? (mcpClientName || 'MCP') + ' config copied to clipboard.'
+      : 'Copy failed — select the config text above and copy manually.';
   });
   $('btn-mcp-test').addEventListener('click', async () => {
     const btn = $('btn-mcp-test');
@@ -2467,6 +2549,8 @@ init();
 
   // Tools modal
   $('btn-tools').addEventListener('click', () => {
+    foundSilences = null; foundClipId = null;
+    const sa = $('btn-silence-apply'); if (sa) sa.disabled = true;
     renderMarkers(); renderGraphics();
     $('tools-modal').classList.remove('hidden');
   });
@@ -2544,7 +2628,7 @@ init();
         start: Math.round(playhead * 10) / 10,
         end: Math.round((playhead + 4) * 10) / 10,
       });
-      setStatus('Graphic added at playhead (shows on export).', false, true);
+      setStatus('Graphic added at playhead — preview shows it.', false, true); renderPreviewTexts();
       renderAll();
     });
   });
@@ -2597,8 +2681,9 @@ init();
   });
   $('btn-chapters-copy').addEventListener('click', async () => {
     const text = F.chaptersText(project.markers || []);
-    try { await window.catcap.copyText(text); } catch (_) {}
-    setStatus('YouTube chapters copied:\n' + text, false, true);
+    let copied = false;
+    try { await window.catcap.copyText(text); copied = true; } catch (_) {}
+    setStatus((copied ? 'YouTube chapters copied:\n' : 'Copy failed — chapters:\n') + text, !copied, true);
   });
   $('btn-beats').addEventListener('click', async () => {
     const music = project.musicMediaId != null
@@ -2612,7 +2697,7 @@ init();
       project.markers = (project.markers || []).filter((m) => m.kind !== 'beat');
       (res.beats || []).forEach((t) => project.markers.push(
         { id: project.nextId++, kind: 'beat', time: t, label: 'Beat' }));
-      setStatus(`Found ${res.beats.length} beat marker(s). Playhead snapping uses them when Magnetic is on.`, false, true);
+      setStatus(`Found ${res.beats.length} beat marker(s) in Tools → Markers. Cut clips on beats for rhythm.`, false, true);
       renderAll();
     } catch (e) { setStatus(e.message, true, true); }
   });
@@ -2620,11 +2705,19 @@ init();
   // Snapshot + GIF
   $('btn-snapshot').addEventListener('click', async () => {
     try {
+      const loc = M.locate(project, previewTime());
+      const media = loc && M.mediaById(project, loc.clip.mediaId);
+      if (!media || media.kind === 'audio') { setStatus('Seek to a video or image frame first.', true, true); return; }
       const canvas = document.createElement('canvas');
-      const src = video.videoWidth ? video : null;
-      if (!src) { setStatus('Play or seek to a video frame first.', true, true); return; }
-      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-      canvas.getContext('2d').drawImage(video, 0, 0);
+      const [cw, ch] = M.aspectSize(project.aspect, 1280);
+      canvas.width = cw; canvas.height = ch;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch);
+      const srcEl = media.kind === 'image' ? image : video;
+      const sw = srcEl.videoWidth || srcEl.naturalWidth, sh = srcEl.videoHeight || srcEl.naturalHeight;
+      if (!sw || !sh) { setStatus('Frame not ready yet — seek again.', true, true); return; }
+      const scale = Math.min(cw / sw, ch / sh);
+      ctx.drawImage(srcEl, (cw - sw * scale) / 2, (ch - sh * scale) / 2, sw * scale, sh * scale);
       const res = await window.catcap.snapshotSave(canvas.toDataURL('image/png'));
       if (res.saved) setStatus('Snapshot saved: ' + res.path, false, true);
     } catch (e) { setStatus(e.message, true, true); }
@@ -2633,6 +2726,7 @@ init();
     if (!project.clips.length) { setStatus('Add a clip first.', true, true); return; }
     $('tools-modal').classList.add('hidden');
     pause();
+    $('export-progress-bar').style.width = '0%'; $('export-pct').textContent = '0%';
     $('export-bar').classList.remove('hidden');
     try {
       const res = await window.catcap.exportStart(serializableProject(), 'gif');
@@ -2753,6 +2847,7 @@ init();
     if (!project.clips.length) { setStatus('Add a clip first.', true, true); return; }
     $('tools-modal').classList.add('hidden');
     pause();
+    $('export-progress-bar').style.width = '0%'; $('export-pct').textContent = '0%';
     $('export-bar').classList.remove('hidden');
     try {
       const res = kind === 'shorts'
@@ -2775,7 +2870,11 @@ init();
       const canvas = document.createElement('canvas');
       canvas.width = 1280; canvas.height = 720;
       const ctx = canvas.getContext('2d');
-      ctx.drawImage(video, 0, 0, 1280, 720);
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 1280, 720);
+      const tScale = Math.min(1280 / video.videoWidth, 720 / video.videoHeight);
+      ctx.drawImage(video, (1280 - video.videoWidth * tScale) / 2,
+        (720 - video.videoHeight * tScale) / 2,
+        video.videoWidth * tScale, video.videoHeight * tScale);
       const text = ($('thumb-text').value || 'WATCH THIS').toUpperCase();
       ctx.font = '900 110px Arial, sans-serif';
       ctx.textAlign = 'center';
@@ -2805,7 +2904,11 @@ init();
   });
   try {
     if (!localStorage.getItem('catcap-welcomed')) {
-      setTimeout(showWelcome, 600);
+      const waitApp = () => {
+        if (!$('app').classList.contains('hidden')) showWelcome();
+        else setTimeout(waitApp, 500);
+      };
+      setTimeout(waitApp, 600);
     }
   } catch (_) {}
 })();
@@ -2878,6 +2981,7 @@ init();
         const arr = kind === 'video' ? project.overlays : project.audioTracks;
         const i = arr.indexOf(item); if (i >= 0) arr.splice(i, 1);
         renderAll(); syncPreview(true);
+        toast('Track item deleted — Ctrl+Z to undo.');
       });
       if (!st.locked) dragBlock(block, item, kind);
       lane.appendChild(block);
@@ -2947,6 +3051,7 @@ init();
   };
   $('btn-add-vtrack').addEventListener('click', () => {
     ensure();
+    if (project.extraVideoTracks >= 4) { setStatus('Maximum 5 video tracks (V1–V5).', true, true); return; }
     project.extraVideoTracks = Math.min(4, project.extraVideoTracks + 1);
     renderAll();
     setStatus('Video track V' + (1 + project.extraVideoTracks) +
@@ -2954,6 +3059,7 @@ init();
   });
   $('btn-add-atrack').addEventListener('click', () => {
     ensure();
+    if (project.extraAudioTracks >= 4) { setStatus('Maximum 5 audio tracks (A1–A5).', true, true); return; }
     project.extraAudioTracks = Math.min(4, project.extraAudioTracks + 1);
     renderAll();
     setStatus('Audio track A' + (1 + project.extraAudioTracks) +
@@ -2980,6 +3086,8 @@ init();
     localStorage.setItem('catcap-welcomed', '1');
     const w = $('welcome-modal'); if (w) w.classList.add('hidden');
     renderAll(); syncPreview(true);
+    const img = $('preview-image');
+    if (img && img.src) { img.classList.remove('hidden'); video.classList.add('hidden'); }
   };
 })();
 
@@ -3013,7 +3121,7 @@ window.addEventListener('beforeunload', () => { try { flushHistory(); } catch (_
   wrap.addEventListener('pointerdown', (e) => {
     if (zoom <= 1 || e.target.closest('.preview-text,#preview-overlay,#preview-overlay-img,#overlay-handle')) return;
     const sx = e.clientX, sy = e.clientY, ox = panX, oy = panY;
-    const move = (ev) => { panX = ox + ev.clientX - sx; panY = oy + ev.clientY - sy; applyZoom(); };
+    const move = (ev) => { const r = wrap.getBoundingClientRect(); panX = M.clamp(ox + ev.clientX - sx, -r.width * 0.8, r.width * 0.8); panY = M.clamp(oy + ev.clientY - sy, -r.height * 0.8, r.height * 0.8); applyZoom(); };
     const up = () => { document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', up); };
     document.addEventListener('pointermove', move);
@@ -3248,7 +3356,12 @@ window.addEventListener('beforeunload', () => { try { flushHistory(); } catch (_
     try {
       const settings = await window.catcap.getSettings();
       if (settings && settings.layout) {
-        Object.assign(layout, settings.layout);
+        const L = settings.layout;
+        layout.mediaW = M.clamp(L.mediaW, 180, 480) || 264;
+        layout.inspectorW = M.clamp(L.inspectorW, 220, 520) || 304;
+        layout.timelineH = L.timelineH ? M.clamp(L.timelineH, 120, 420) : 0;
+        layout.thumbW = M.clamp(L.thumbW, 48, 160) || 72;
+        layout.trackH = M.clamp(L.trackH, 36, 100) || 58;
         if (settings.layout.mediaGrid) {
           $('media-bin').classList.add('grid');
           $('btn-media-view').textContent = 'List';
